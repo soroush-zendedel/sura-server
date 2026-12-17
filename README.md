@@ -75,6 +75,9 @@ which budgets belong to the engine, server, or Docker, see
 For the earlier Sura CPU runtime's codec-thread and stream-frame settings, and
 the work needed before they could be supported here, see
 [`docs/optional-performance-controls.md`](docs/optional-performance-controls.md).
+For a source-based design and implementation sequence for separate talker and
+codec workers and configurable stream chunk widths, see
+[`docs/streaming-parallelism-design.md`](docs/streaming-parallelism-design.md).
 
 For source-reviewed performance opportunities and a recommended benchmark
 order, see [`docs/performance-review.md`](docs/performance-review.md).
@@ -355,6 +358,17 @@ conditioning, frame callback lifetimes, thread safety, error recovery, and
 cancellation. Verify output and persona behavior with the exact model pair
 Sura currently uses. The wrapper/server language itself does not change model
 performance materially; the native engine performs inference.
+
+The current native streaming path decodes codec audio synchronously inside
+the inference loop. Separate talker and codec worker pools are a proposed
+performance phase, not a supported server feature. Source inspection shows
+that the public callback receives decoded PCM and does not expose predicted
+codec frames, so implementing overlap requires a reviewed change inside the
+pinned `qwentts.cpp` engine. Keep the synchronous path as the baseline until a
+bounded-queue prototype proves ordered audio, cancellation fencing, safe
+shutdown, and repeatable end-to-end benefit. The design and acceptance plan
+are in
+[`docs/streaming-parallelism-design.md`](docs/streaming-parallelism-design.md).
 
 ### Optional CPU BLAS backend
 

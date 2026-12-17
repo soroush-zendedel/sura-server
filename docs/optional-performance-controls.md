@@ -7,6 +7,10 @@ source of truth for requirements and acceptance criteria. These settings must
 not be shown as supported `.env` options until their engine behavior and server
 configuration are implemented and verified.
 
+For a detailed proposal covering implementation phases, backend isolation,
+bounded handoff, cancellation, and benchmark acceptance criteria, see
+[`streaming-parallelism-design.md`](streaming-parallelism-design.md).
+
 ## `cpu_codec_threads`
 
 The earlier Sura CPU runtime used this setting to give streaming codec decoding
