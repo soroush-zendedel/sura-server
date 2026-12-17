@@ -1,0 +1,428 @@
+# `sura-server`: standalone Qwen inference service
+
+**Status:** architecture and implementation source of truth. This describes a
+planned standalone project; implementation, protocol, and runtime acceptance
+checks remain to be completed.
+
+## Project layout
+
+```text
+sura-server/
+  AGENTS.md
+  README.md
+  CMakeLists.txt
+  Dockerfile
+  compose.yaml
+  src/                 # C++ service and qwentts adapter
+  include/             # Public server headers
+  tests/               # Protocol and runtime tests
+  third_party/
+    qwentts.cpp/        # Vendored upstream source snapshot
+```
+
+The upstream engine source is vendored separately under `third_party/` at
+revision `b91bca43f9adc5df839161ce4c88b0f6743b27ff`. Its Git metadata is
+removed to keep the project checkout small; preserve the revision and license
+when updating this snapshot. Only the CPU inference core and its directly
+needed source are retained. CUDA, Vulkan, SYCL, Metal, GPU build scripts,
+upstream demo server, model conversion/download utilities, sample voice assets,
+and GPU-specific test logs are excluded. The matching `ggml` CPU source is
+vendored under `third_party/qwentts.cpp/ggml` at revision
+`c044c6f03892f9d5e98213b05f8afea1f8b0d3c9`. The initial project skeleton records
+the intended layout; build and deployment files are
+placeholders until their implementation phase.
+
+## Build and runtime artifact goal
+
+Build in dependency order: compile CPU-only `ggml`, link `qwentts.cpp` against
+it, then link the `sura-server` executable against the engine. Keep generated
+build products in ignored build or staging directories rather than mixing them
+with vendored source. For local development, each stage must make its outputs
+available to the next. For deployment, package the server executable and all
+required native runtime libraries together in the Docker runtime image so it
+can run without source code or a compiler. Do not commit generated binaries to
+the source tree; reproducible builds from pinned sources remain authoritative.
+
+## Project goal
+
+Build `sura-server` as a standalone, CPU-only C++ Docker service around the
+existing `qwentts.cpp` Qwen3-TTS inference engine. The client application is
+named `sura`. It connects to `sura-server`, sends text and turn controls, and
+receives audio to play, save, or forward using host capabilities.
+
+The initial implementation should keep `qwentts.cpp` unchanged. The new C++
+service supplies model/persona configuration, WebSocket transport, turn
+management, Docker packaging, and health/readiness behavior around the
+engine's public API. Change the engine only if API inspection proves a required
+feature cannot be implemented around it; document and review that change first.
+
+This document combines the architecture, current Sura behavior, feature parity
+goals, protocol direction, Docker design, implementation phases, and acceptance
+criteria. It is the single source of truth for `sura-server`. Root
+[`AGENTS.md`](../AGENTS.md) still governs repository-wide work; this project's
+[`AGENTS.md`](AGENTS.md) adds server-specific rules.
+
+For a beginner-friendly explanation of CMake, native dependencies, linking,
+and the intended Docker build, see [`docs/build-and-packaging.md`](docs/build-and-packaging.md).
+For short explanations of audio frames and inference measurements, see
+[`docs/quick-notes.md`](docs/quick-notes.md). This knowledge base may grow over
+time; project requirements remain authoritative in this README.
+For a source-based inventory of the native engine API, its controls, limits,
+and integration needs, see [`docs/qwentts-capabilities.md`](docs/qwentts-capabilities.md).
+For the resource-limit audit across `qwentts.cpp` and CPU `ggml`, including
+which budgets belong to the engine, server, or Docker, see
+[`docs/native-resource-audit.md`](docs/native-resource-audit.md).
+
+## Runtime baseline and dependency chain
+
+The behavior being carried forward currently runs in one process: a
+client-facing WebSocket service manages sessions and turns while a native Qwen
+runtime generates audio. `realtimetts-qwen-native-cpu==0.4.2` is the Python
+binding used by that baseline and bundles the native CPU libraries for
+`qwentts.cpp`. This background explains the required behavior; the new project
+must be independently buildable and must not import or depend on the existing
+Sura Python application.
+
+```text
+Sura client and current WebSocket service
+    ├── configuration, turn handling, queues, output and WAV writing
+    └── native Qwen binding
+          └── qwentts.cpp CPU libraries
+                └── talker GGUF + tokenizer/codec GGUF
+```
+
+`qwentts.cpp` is a C++17 Qwen3-TTS inference engine. Its project documents a
+public C ABI, streaming synthesis, audio output, and voice-reference
+extraction. The native engine performs inference; a C++ server can call it
+directly without a Python, Rust, or Go binding layer. Model weights and persona
+recordings are separate from the Python wheel and native engine libraries.
+
+Engine references: [`qwentts.cpp`](https://github.com/KoljaB/qwentts.cpp) and
+the [`realtimetts-qwen-native` binding distribution](https://github.com/KoljaB/realtimetts-qwen-native).
+
+## Current Sura features to preserve
+
+The first `sura-server` release should preserve capabilities Sura currently
+uses. Any intentional behavior change requires an explicit product decision
+and documentation.
+
+### Model/runtime behavior
+
+- Load a Qwen3-TTS Base GGUF talker and a separate 12 Hz tokenizer/codec GGUF.
+- Validate model files and use the CPU-only native runtime.
+- Load one model context and keep it resident for the service lifetime.
+- Configure talker CPU threads, codec CPU threads, and stream-frame cadence.
+- Select inference workers from available physical CPU cores only, excluding
+  SMT/hyperthread siblings. Respect the container's effective CPU allocation
+  and any cpuset restriction; expose an explicit override and report the
+  selected physical cores. The exact quota-to-core policy remains open until
+  implemented and benchmarked.
+- Serialize inference across WebSocket connections initially. Return a clear
+  `busy` response when the runtime is occupied; do not build an unbounded queue.
+- Preserve native defaults for sampling unless a future user-facing setting is
+  designed and documented.
+
+### Persona and voice conditioning
+
+- Select persona and emotion/profile IDs that refer to configured WAVs.
+- Decode references, downmix to mono, and resample to 24 kHz before extracting
+  speaker and codec conditioning.
+- Use optional reference transcript text for the native reference-text/ICL
+  path when configured.
+- Cache extracted `.spk` and `.rvq` conditioning. The current cache key
+  includes reference audio hash and file signature, talker/codec signatures,
+  runtime version, codebook count, and cache format version.
+- Reuse valid cache entries, regenerate stale or invalid entries, and treat
+  inability to persist cache data as an optimization failure rather than a
+  synthesis failure.
+- Require a neutral reference per persona. If a known persona lacks the
+  selected profile, fall back to the configured default persona's neutral WAV.
+- Preserve transcript privacy and keep personal/local recordings out of image
+  builds and source archives unless explicitly selected.
+
+The tested Base runtime reports no instruction channel. The emotion catalog
+does not pass instructions to native synthesis; audible profile selection
+comes from the selected reference WAV. Do not claim catalog-driven audible
+emotion controls unless a compatible model/runtime is verified.
+
+### Streaming, turn control, and output
+
+- Segment text into paragraphs by default, with sentence segmentation as the
+  configurable alternative. Split oversized segments at word boundaries where
+  possible.
+- Start synthesis incrementally as text arrives; stream each generated frame
+  rather than waiting for the entire turn.
+- Keep network I/O responsive while native generation runs. Run native work
+  through an appropriate worker/thread boundary so turn controls and client
+  messages continue to be processed.
+- Return mono, 24 kHz, signed 16-bit little-endian PCM frames to the client.
+- Support unique turn IDs and explicit `start`, `text`, `end`, `stop/cancel`,
+  and complete-text synthesis requests.
+- Bound text and audio queues and reject or stop turns that exceed configured
+  buffering limits.
+- Ensure audio for a cancelled turn cannot be emitted after a successful
+  cancellation acknowledgement.
+- Allow audio to be assembled as WAV by `sura`; a server-generated WAV response
+  can be added as an alternate file-oriented mode.
+
+The current native generator observes cancellation at frame/segment
+boundaries; it may finish work in an active native call before returning.
+Sura waits for worker completion, clears queued input/output, and fences
+pending audio before acknowledging stop. Do not promise immediate interruption
+of CPU work unless the pinned `qwentts.cpp` API is proven to provide it.
+
+### Existing public Sura behavior
+
+Sura's current public WebSocket connection starts idle and remains open while
+waiting for turns. It validates turn IDs, rejects reused IDs per connection,
+reports lifecycle/errors and persona fallback, and optionally writes a WAV for
+a one-shot or requested turn. Partial WAV output is discarded on cancellation
+or synthesis failure. Sura's CLI also supports direct text, text-file input,
+and explicitly configured LLM prompt adapters. Prompt adapters are optional
+and do not belong in `sura-server`.
+
+The existing public Sura protocol may remain for external LLM clients, but it
+is separate from the private `sura`-to-`sura-server` WebSocket contract. Decide
+compatibility scope before implementation; do not conflate the two protocols.
+
+## Responsibilities and runtime shape
+
+```text
+Host devices and applications
+          │
+          ▼
+      sura client
+          │ private WebSocket: turn controls, text, audio
+          ▼
+   sura-server (Docker, CPU-only)
+          │ direct C++ API calls
+          ▼
+     qwentts.cpp
+          │
+          ▼
+    GGUF models + personas
+```
+
+### `sura-server`
+
+- Loads model files once, verifies runtime readiness, and owns persona
+  conditioning and inference turn state.
+- Accepts text incrementally and returns generated frames for that turn.
+- Owns queue bounds, concurrency policy, errors, health, and cancellation
+  semantics at the inference boundary.
+- Runs the CPU backend only and honors configured CPU thread settings.
+- Keeps the inference path native C++ without Python/NumPy runtime dependencies.
+- Measures and documents first-audio latency, real-time factor, throughput,
+  and peak memory on identified hardware; performance changes must preserve
+  output correctness and turn/cancellation behavior.
+- Provides a lightweight observability module for server lifecycle logs and
+  per-turn inference measurements.
+
+### `sura` client
+
+- Connects only to an explicitly configured server endpoint; never scans for
+  services or guesses ports.
+- Sends text and turn lifecycle messages, receives audio, and owns host-side
+  playback, saving, forwarding, and integrations.
+- May preserve CLI and external-client middleware workflows as separate
+  client functions.
+
+## Runtime observability
+
+The container should write useful operational logs to stdout/stderr so Docker's
+normal log collection captures them; do not require operators to enter the
+container or inspect an application-only log file. Capture the `qwentts.cpp`
+log callback and add server-owned events for startup/readiness, turn admission,
+first audio, completion, cancellation, errors, and disconnects. Associate turn
+events with the explicit turn ID. Record queue wait, time to first audio,
+inference duration, generated audio duration, real-time factor, and turn outcome.
+Report model/runtime and CPU/thread configuration in a compact startup summary,
+plus process memory at startup or on a documented sampling cadence.
+
+Keep normal output readable and low-noise: use concise, consistently formatted
+startup and per-turn summary lines; do not emit a line for every audio frame or
+routine internal engine step. Include actionable context and stable error codes
+for failures. Put verbose native diagnostics behind a configurable debug log
+level. Logging must not block inference or network I/O; use bounded buffering
+and define behavior when Docker's log pipe is slow or unavailable. The exact
+line format and log-level names remain open until implemented.
+
+Do not log input text, reference transcripts, raw audio, or conditioning data by
+default. Model/persona identifiers and file paths may reveal local setup, so
+keep them configurable or redact them from normal logs. Log format, output
+destination, rotation/retention, metric export, and any opt-in content logging
+remain open until implemented. The module must not change synthesis output,
+turn ordering, or cancellation behavior.
+
+## Private WebSocket protocol direction
+
+Use a versioned, language-neutral protocol on the private Docker network. A
+single connection should carry JSON control messages and turn-associated
+binary audio. Example request messages:
+
+```json
+{"type":"start","turn_id":"t-123","persona_id":"default","emotion_id":"neutral"}
+{"type":"text","turn_id":"t-123","text":"Hello"}
+{"type":"end","turn_id":"t-123"}
+{"type":"cancel","turn_id":"t-123"}
+```
+
+Define the full protocol before shipping: ready/accepted and terminal events,
+audio encoding and sample format, binary frame metadata, ordering, size limits,
+duplicate/unknown turn handling, concurrency, error codes, and connection-close
+behavior. Every frame and event must be associated with a turn ID. Start with
+one active inference per model context and explicit `busy` behavior.
+
+### Cancellation contract to verify
+
+Inspect the pinned engine API and test its behavior before selecting a server
+guarantee:
+
+1. **Native cancellation:** signal inference to stop, clear queued input and
+   output, then acknowledge.
+2. **Output cancellation:** stop accepting input and forwarding audio, let the
+   current native call return, discard its result and queued frames, then
+   acknowledge. State that CPU work may continue until the call returns.
+
+In both cases, the server must emit no frames for a turn after its successful
+cancel acknowledgement. `sura` must independently drop buffered audio for a
+cancelled turn. A disconnect or engine failure that prevents confirmation
+must be reported as a failure, not a successful cancellation.
+
+## Docker, model, and persona storage
+
+The `sura-server` image contains `/app/models` and `/app/personas` directories
+and may bundle a supported default model and the licensed default persona. If
+a compatible bundled model exists, load it by default. If no model is
+available, ordinary startup should report the missing model and remain
+unready; it must not unexpectedly download large weights.
+
+Provide an explicit Hugging Face download command using a pinned repository,
+revision, and exact files. Store downloads in `/app/models`, show progress,
+validate completed files, and leave partial downloads recoverable. If multiple
+compatible talkers are present, require explicit selection or document a
+deterministic rule.
+
+Use Docker named volumes mounted at `/app/models` and `/app/personas` for the
+default persistent setup. Docker initializes a newly created empty named
+volume from files already present at the image mount point; verify this with
+the supported Compose configuration. Users may optionally bind host
+directories to those paths, but bind mounts are not required. Keep extracted
+voice-conditioning data in its own documented persistent cache path or volume.
+
+Define whether user personas extend or replace bundled personas. Require a
+neutral WAV per persona, preserve optional transcript support, and document
+fallback behavior. Never include personal recordings or downloaded model
+weights in source archives or images by accident.
+
+Compose deployment requirements:
+
+- services named `sura` and `sura-server` on a private network;
+- `sura` connects to the configured `ws://sura-server:<port>/<path>` endpoint;
+- inference port is not published to the host by default;
+- named `models` and `personas` volumes, plus cache storage if needed;
+- readiness health check becomes healthy only after usable model
+  initialization;
+- documented, configurable CPU and memory limits;
+- container replacement does not lose models/personas or trigger downloads.
+
+Unauthenticated access is acceptable only inside the trusted private Docker
+network. Any exposure outside that network requires documented authentication
+and transport security.
+
+## Native engine and build requirements
+
+Pin a `qwentts.cpp` revision and C ABI version. Build its CPU backend in a
+reproducible multi-stage Docker build or consume a verified native artifact.
+Record compiler/build options, runtime libraries, supported CPU baseline,
+architectures, model compatibility, and licenses. Do not change the engine in
+the initial delivery unless the API gap is demonstrated and reviewed. An
+engine API extension is required for the server to choose CPU worker count;
+the vendored ABI v6 adds `qt_init_params.cpu_threads`, while preserving the
+automatic fallback for older callers. Keep this integration change narrowly
+scoped and document it against the pinned upstream revision.
+
+The public API must be inspected for model initialization/teardown, reference
+conditioning, frame callback lifetimes, thread safety, error recovery, and
+cancellation. Verify output and persona behavior with the exact model pair
+Sura currently uses. The wrapper/server language itself does not change model
+performance materially; the native engine performs inference.
+
+## Implementation phases
+
+1. **Pin and inspect:** record engine commit and ABI; inspect the public header
+   and implementation for every API item above.
+2. **Native smoke:** create a minimal C++ harness that loads the supported
+   CPU GGUF pair, conditions one configured persona, and produces valid audio.
+3. **Streaming/cancellation spike:** verify callback frame format, first-frame
+   behavior, threading, and the strongest cancellation guarantee actually
+   supported.
+4. **Protocol core:** implement bounded turn state, validation, concurrency,
+   readiness, and errors without Docker/network dependencies.
+5. **WebSocket service:** implement JSON controls, binary audio framing,
+   disconnect handling, per-turn output fencing, and the observability module.
+6. **Asset operations:** implement model selection and explicit download,
+   persona discovery, transcript handling, and persistent conditioning cache.
+7. **Docker deployment:** add CPU-only image and Compose services with private
+   networking, named volumes, health checks, and resource limits.
+8. **Sura client:** connect through explicit configuration; map turn/audio
+   events to host playback, WAV output, and forwarding.
+9. **End-to-end acceptance:** verify startup, readiness, streamed text/audio,
+   WAV writing, cancellation, busy/backpressure, invalid messages, disconnects,
+   restarts, persistence, and resource limits.
+
+Develop and verify `sura-server` as an independent project. The existing
+single-process runtime is a behavioral comparison baseline, not a build-time or
+runtime dependency of this project.
+
+## Acceptance criteria
+
+- `sura-server` links to the pinned `qwentts.cpp` engine and leaves its
+  inference implementation unchanged in the initial delivery.
+- The supported CPU talker/codec GGUF pair and configured personas load and
+  produce valid audio with documented fallback behavior.
+- Model loading happens once, readiness reflects usable inference, and
+  competing turns receive explicit busy behavior.
+- Incremental text produces streamed audio in the documented format.
+- Start/text/end/cancel turn behavior, bounded queues, and no-late-audio after
+  successful cancel acknowledgement are tested.
+- Cancellation documentation matches the native engine's verified capability.
+- Docker works with bundled assets or persistent named volumes; downloads are
+  explicit and persist across container replacement.
+- `sura` connects to the explicit private endpoint and can play, save, or
+  forward the received audio on the host.
+- CPU-only operation, resource limits, health/readiness, supported platforms,
+  engine revision/ABI, model requirements, licenses, and known limitations are
+  documented and reproducible.
+- The native runtime has no Python/NumPy dependency, and its latency,
+  real-time factor, throughput, and peak memory are measured and documented
+  with hardware and settings so optimization claims can be reproduced.
+- CPU inference uses only available physical cores, excludes SMT siblings,
+  respects Docker CPU allocation/cpuset constraints, and reports the selected
+  cores and effective thread count.
+- Server lifecycle and per-turn events expose timings, outcomes, and native
+  diagnostics without logging input text, transcripts, or audio by default;
+  observability remains non-blocking and does not alter synthesis behavior.
+
+## Verification matrix
+
+Use the same model pair, persona WAVs/transcripts, and text input for baseline
+and `sura-server` runs. Record hardware, CPU limits, engine revision, and
+settings.
+Verify at least:
+
+- startup, readiness, shutdown, missing/corrupt model diagnostics;
+- sample rate, channels, encoding, generated duration, playable WAV;
+- first-frame latency and continuity while text streams;
+- persona selection, transcript use, cache hit/miss, neutral fallback;
+- end and cancellation during queued text and active native inference;
+- no frames after stop ack and successful subsequent turn;
+- busy response, bounded buffering, and input backpressure;
+- client disconnect, service restart, and named-volume persistence;
+- explicit model download and restart without re-downloading;
+- host playback, save, and forwarding from `sura`.
+
+## External engine references
+
+- [`qwentts.cpp` project and public API](https://github.com/KoljaB/qwentts.cpp)
+- [`realtimetts-qwen-native` Python binding and wheel packaging](https://github.com/KoljaB/realtimetts-qwen-native)

@@ -1,0 +1,3 @@
+# Deployment skeleton only. Add services, private networking, health checks,
+# and persistent volumes after the server executable and protocol are built.
+services: {}
