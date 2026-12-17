@@ -191,7 +191,7 @@ requests before they exceed the engine's supported capacity.
 | Buffered audio output | `qt_audio` allocates the complete float32 result. | Prefer the streaming callback for server turns; if buffering is used, cap output duration and memory. |
 | Streaming callback | The callback buffer is valid only during the callback. With batching, it runs on the engine worker; blocking the callback stalls all batched requests. | Copy/transfer to a bounded output queue promptly. Never perform blocking socket writes in the callback. |
 | Native codec chunking | `codec_chunk_sec` affects buffered decode; streaming uses its own progressive chunks. | Do not tune the buffered option expecting it to change the streaming path. |
-| Backend selection | `GGML_BACKEND` can force a backend by name; the vendored engine CMake disables GPU backends and builds CPU. | For the supported service build, keep CPU-only and avoid treating this low-level variable as a supported user setting. |
+| Backend selection | `GGML_BACKEND` can force a backend by name; the vendored engine CMake disables GPU backends and builds CPU, with optional BLAS. | The server runtime core exposes `SURA_BACKEND=cpu|blas` and maps it to the engine during initialization; see [interface reference](interface-reference.md). |
 | GGML diagnostics variables | ggml contains internal debug environment variables, plus backend-specific tuning variables. | Do not expose every upstream debug knob in the server `.env`; support only documented server settings and keep low-level diagnostics for development. |
 
 The ggml CPU backend also has compile-time instruction-set, OpenMP, and
@@ -230,8 +230,9 @@ The following checks have been run in this workspace:
    tokenizer GGUF files, extracted conditioning from the licensed default
    neutral WAV, and generated a valid 24 kHz mono signed 16-bit WAV.
 4. That one local run generated 41 frames / 3.28 seconds of audio in about
-   4.44 seconds, with approximately 147 ms TTFA and 1.355 RTF. These are
-   machine-specific observations, not a reproducible cross-machine claim.
+   4.44 seconds, with approximately 147 ms to first frame codes and 1.355 RTF.
+   This is not time to first decoded audio. These are machine-specific
+   observations, not a reproducible cross-machine claim.
 
 Build artifacts and the generated WAV were placed in `/tmp`. No local model or
 persona assets were copied into the source tree. No `sura-server` executable,

@@ -140,7 +140,7 @@ static bool pipeline_tts_cp_graphs_ensure(PipelineTTS * pt, int N) {
         ggml_backend_buffer_clear(s.sampler_buf, 0);
     }
 
-    return code_predictor_frame_graph_build(&pt->code_predictor, &pt->code_predictor_kv, pt->backend,
+    return code_predictor_frame_graph_build(&pt->code_predictor, &pt->code_predictor_kv,
                                             pt->talker.codec_embedding, pt->hidden_bridge, &s.sampler, N,
                                             pt->use_flash_attn, pt->clamp_fp16, &s.frame);
 }
@@ -235,10 +235,9 @@ bool pipeline_tts_load(PipelineTTS * pt,
 
     // Scheduler shared by talker_forward_* and the predictor frame step.
     // Routes ops the GPU backend cannot run (typical case: K-quant
-    // get_rows on CUDA) to the CPU backend. 4096 nodes covers the 28L
-    // Qwen3 talker graph (~48 ops per layer with KV cache writes) with
-    // headroom; the 5L code predictor uses a fraction of that.
-    pt->sched = backend_sched_new(bp, 4096);
+    // get_rows on CUDA) to the CPU backend. The 8192-node capacity covers
+    // the unrolled 5L code predictor graph as well as the talker graph.
+    pt->sched = backend_sched_new(bp, 8192);
     if (!pt->sched) {
         pipeline_codec_free(&pt->codec);
         code_predictor_weights_free(&pt->code_predictor);
@@ -1115,7 +1114,7 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
         }
         TalkerForwardOutput fw;
         Timer               t_talker;
-        if (!talker_forward_decode(&pt->talker, &pt->talker_kv, pt->backend, pt->talker_decode_graphs,
+        if (!talker_forward_decode(&pt->talker, &pt->talker_kv, pt->sched, pt->talker_decode_graphs,
                                    pt->hidden_bridge, ids.data(), pt->code_predictor.codec_embedding.data(), n_acoustic,
                                    overlays.data(), N_dec, pt->use_flash_attn, pt->clamp_fp16, any_dump, &fw)) {
             qt_set_error("pipeline_tts_synthesize: talker decode failed");
@@ -1266,7 +1265,7 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
             }
             Timer t_pred;
             bool  pred_ok =
-                code_predictor_frame_step(&pt->code_predictor, pt->backend, &gs.frame, &gs.sampler, c0s.data(), N,
+                code_predictor_frame_step(&pt->code_predictor, pt->sched, &gs.frame, &gs.sampler, c0s.data(), N,
                                           temps.data(), seeds.data(), subseqs.data(), cp_dump, &cp);
             if (!pred_ok) {
                 for (TtsSlot & s : e->slots) {

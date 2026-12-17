@@ -1,8 +1,9 @@
 # `sura-server`: standalone Qwen inference service
 
-**Status:** architecture and implementation source of truth. This describes a
-planned standalone project; implementation, protocol, and runtime acceptance
-checks remain to be completed.
+**Status:** architecture and implementation source of truth. The native CMake
+runtime core now links the pinned inference engine and reads `SURA_BACKEND` for
+CPU/BLAS selection. The WebSocket service, process entry point, Docker runtime,
+and end-to-end acceptance checks remain to be implemented.
 
 ## Project layout
 
@@ -28,9 +29,8 @@ needed source are retained. CUDA, Vulkan, SYCL, Metal, GPU build scripts,
 upstream demo server, model conversion/download utilities, sample voice assets,
 and GPU-specific test logs are excluded. The matching `ggml` CPU source is
 vendored under `third_party/qwentts.cpp/ggml` at revision
-`c044c6f03892f9d5e98213b05f8afea1f8b0d3c9`. The initial project skeleton records
-the intended layout; build and deployment files are
-placeholders until their implementation phase.
+`c044c6f03892f9d5e98213b05f8afea1f8b0d3c9`. The native runtime core is
+implemented; the network service and deployment files are still placeholders.
 
 ## Build and runtime artifact goal
 
@@ -72,6 +72,14 @@ and integration needs, see [`docs/qwentts-capabilities.md`](docs/qwentts-capabil
 For the resource-limit audit across `qwentts.cpp` and CPU `ggml`, including
 which budgets belong to the engine, server, or Docker, see
 [`docs/native-resource-audit.md`](docs/native-resource-audit.md).
+For the earlier Sura CPU runtime's codec-thread and stream-frame settings, and
+the work needed before they could be supported here, see
+[`docs/optional-performance-controls.md`](docs/optional-performance-controls.md).
+
+For source-reviewed performance opportunities and a recommended benchmark
+order, see [`docs/performance-review.md`](docs/performance-review.md).
+For implemented runtime environment settings and their current integration
+state, see [`docs/interface-reference.md`](docs/interface-reference.md).
 
 ## Runtime baseline and dependency chain
 
@@ -347,6 +355,62 @@ conditioning, frame callback lifetimes, thread safety, error recovery, and
 cancellation. Verify output and persona behavior with the exact model pair
 Sura currently uses. The wrapper/server language itself does not change model
 performance materially; the native engine performs inference.
+
+### Optional CPU BLAS backend
+
+The vendored ggml BLAS backend is enabled in the default build. Install a BLAS
+development library (OpenBLAS is supported) before configuring; use
+`-DSURA_ENABLE_BLAS=OFF` only to build without it. The scheduler sends
+BLAS-supported operations to BLAS and runs unsupported operations on CPU.
+BLAS is not a GPU backend and does not add GPU support. The server runtime
+core accepts `SURA_BACKEND=cpu` or `SURA_BACKEND=blas`; runtime selection still
+defaults to `cpu`. Selecting `blas` fails during initialization if the backend
+is unavailable rather than silently switching backends.
+
+Install the development package for the BLAS library first. For OpenBLAS, use a
+separate build directory and select the OpenBLAS vendor explicitly:
+
+```sh
+cmake -S third_party/qwentts.cpp -B /tmp/qwen-openblas \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DSURA_ENABLE_BLAS=ON \
+  -DGGML_BLAS_VENDOR=OpenBLAS
+cmake --build /tmp/qwen-openblas --target qwen-tts --parallel 6
+```
+
+For the standalone upstream `qwen-tts` CLI, run with `GGML_BACKEND=BLAS`. On
+Linux, add the build directory to `LD_LIBRARY_PATH` if the dynamic linker
+cannot find its ggml libraries:
+
+```sh
+export GGML_BACKEND=BLAS
+export LD_LIBRARY_PATH="/tmp/qwen-openblas${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Now run qwen-tts with the usual --model, --codec, and synthesis arguments.
+```
+
+The load log should identify the selected backend as `BLAS`. BLAS remains
+limited to operations it supports; the scheduler runs other operations on CPU.
+
+For Intel oneMKL, source the oneAPI environment and configure a separate build
+with the Intel LP64 threaded vendor setting. Adjust the setup-script path if
+oneAPI is installed elsewhere:
+
+```sh
+. /opt/intel/oneapi/setvars.sh
+cmake -S third_party/qwentts.cpp -B /tmp/qwen-onemkl \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DSURA_ENABLE_BLAS=ON \
+  -DGGML_BLAS_VENDOR=Intel10_64lp
+cmake --build /tmp/qwen-onemkl --target qwen-tts --parallel 6
+```
+
+oneMKL development files and its `mkl-sdl` pkg-config metadata must be
+available to CMake. This oneMKL path has not been verified on the current host.
+The `SURA_BACKEND` setting is parsed by the native runtime core and applied
+only while qwentts initializes; no server executable or Docker environment
+wiring exists yet. The standalone `qwen-tts` CLI continues to use
+`GGML_BACKEND`. For measured OpenBLAS results and exact comparison commands,
+see [`docs/performance-review.md`](docs/performance-review.md).
 
 ## Implementation phases
 

@@ -4,10 +4,10 @@ This guide explains how the standalone C++ project is intended to compile and
 package its third-party inference engine. It is written for developers new to
 C++ builds and Docker packaging.
 
-**Current state:** this is a plan, not a runnable build recipe yet. The root
-`CMakeLists.txt` is a skeleton, `src/` has no server implementation, and the
-`Dockerfile` is a placeholder. Do not expect `cmake --build`, Docker build, or
-Compose startup to work until the implementation steps below are completed.
+**Current state:** the root CMake project builds the native runtime core and
+vendored inference engine. The WebSocket service and process entry point are
+not implemented, and the `Dockerfile` and Compose file remain placeholders.
+The build commands compile native libraries only; they do not start a server.
 
 Product behavior and acceptance requirements live in the project
 [`README.md`](../README.md). This guide explains the build mechanics.
@@ -44,9 +44,9 @@ source code
 
 ```text
 sura-server/
-  CMakeLists.txt                 # top-level build; currently a placeholder
-  src/                           # server executable and protocol code
-  include/                       # server-owned headers
+  CMakeLists.txt                 # top-level native runtime build
+  src/runtime.cpp                # native qwentts runtime adapter
+  include/sura-server/           # runtime headers
   tests/                         # protocol and native integration tests
   third_party/qwentts.cpp/       # pinned Qwen inference source
     CMakeLists.txt
@@ -76,7 +76,9 @@ CPU backend on.
 
 The engine depends on custom ggml operations required by the Qwen codec
 pipeline. Keep the matching pinned `ggml` revision; do not substitute a random
-system ggml installation.
+system ggml installation. The project enables its CPU BLAS backend by default,
+so install a supported BLAS development library (for example OpenBLAS) before
+configuring. Use `-DSURA_ENABLE_BLAS=OFF` to omit BLAS deliberately.
 
 ### 2. Compile the Qwen inference core
 
@@ -98,14 +100,11 @@ libraries, threads, and the selected C++ WebSocket dependency. The server
 should call the engine API to initialize the model pair, prepare persona
 conditioning, synthesize frames, and close the model context.
 
-**Integration issue to solve:** the vendored `qwentts.cpp/CMakeLists.txt`
-currently uses `CMAKE_SOURCE_DIR` for engine source paths. When included by
-`add_subdirectory()` from `sura-server`, `CMAKE_SOURCE_DIR` points to the
-`sura-server` root, not the vendored engine. Before using it as a subdirectory,
-make a small documented compatibility patch that uses the engine's own source
-and binary directory variables (or otherwise guarantees correct include paths).
-Then configure from a clean build directory and verify target include/link
-paths. Do not add machine-specific absolute paths.
+The vendored `qwentts.cpp/CMakeLists.txt` now uses its own source and binary
+directory variables for target include paths, so it can be included through
+`add_subdirectory()`. The root `sura-runtime` target links to `qwen-core`.
+Configure from a clean build directory to verify target include and link paths;
+do not add machine-specific absolute paths.
 
 The default ggml build may create shared libraries depending on platform and
 CMake options. Prefer static ggml libraries for a simpler runtime image when
@@ -115,17 +114,16 @@ fully static executable.
 
 ## Intended local build commands
 
-Once the top-level targets and CMake integration are implemented, the normal
-developer cycle should look like:
+The native runtime core can be compiled with:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target sura-server qwen-tts test-abi-c --parallel
+cmake --build build --target sura-runtime qwen-tts test-abi-c --parallel
 ```
 
 The first command configures; the second compiles. `build/` is generated output
-and must remain ignored. These are **future intended commands** and will not
-work with the current placeholder top-level CMake file.
+and must remain ignored. The `sura-server` executable target does not exist
+until the transport/service phase is implemented.
 
 The build should fail clearly if compiler/CMake prerequisites, pinned ggml
 sources, or supported CPU features are missing. It should not download model

@@ -188,7 +188,7 @@ struct PipelineTTS {
     // keeps one graph per attention window class built lazily and
     // rebuilt when the batch width changes, the predictor one graph
     // set (prefill T=2 plus one per acoustic step) per batch width
-    // built lazily, all replayed directly on the backend.
+    // built lazily; both replay through the backend scheduler.
     GraphArena                     talker_arena;
     std::vector<TalkerDecodeGraph> talker_decode_graphs;  // one per 256 step window class, lazy
     std::vector<CodePredGraphSet>  cp_graphs;             // index N - 1, lazy per batch width

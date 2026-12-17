@@ -216,6 +216,9 @@ static BackendPair backend_init(const char * label, int requested_cpu_threads) {
         return BackendPair{};
     }
     bool best_is_cpu = (strcmp(ggml_backend_name(bp.backend), "CPU") == 0);
+    ggml_backend_dev_t selected_dev = ggml_backend_get_device(bp.backend);
+    bool selected_is_gpu = selected_dev &&
+                           ggml_backend_dev_type(selected_dev) == GGML_BACKEND_DEVICE_TYPE_GPU;
     int  n_threads   = backend_cpu_n_threads(requested_cpu_threads);
     if (best_is_cpu) {
         ggml_backend_free(bp.backend);
@@ -231,7 +234,19 @@ static BackendPair backend_init(const char * label, int requested_cpu_threads) {
         }
         return BackendPair{};
     }
-    bp.has_gpu = !best_is_cpu;
+    // CPU BLAS is a distinct (ACCEL-class) backend, not a GPU. Configure its
+    // worker count through the backend registry when it provides the setter.
+    if (!best_is_cpu && selected_dev) {
+        ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(selected_dev);
+        if (reg) {
+            auto set_fn = (ggml_backend_set_n_threads_t) ggml_backend_reg_get_proc_address(
+                reg, "ggml_backend_set_n_threads");
+            if (set_fn) {
+                set_fn(bp.backend, n_threads);
+            }
+        }
+    }
+    bp.has_gpu = selected_is_gpu;
     qt_log(QT_LOG_INFO, "[Load] %s backend: %s (CPU threads: %d)", label, ggml_backend_name(bp.backend), n_threads);
     return bp;
 }
@@ -248,9 +263,9 @@ static void backend_release(ggml_backend_t backend, ggml_backend_t cpu_backend) 
 
 // Create a scheduler from a backend pair.
 // max_nodes: graph size hint (4096 for small models, 8192 for large)
-// When a GPU is present, use its host buffer type for the CPU backend.
-// Pinned memory lets the scheduler keep more ops on GPU instead of
-// falling back to CPU with plain malloc.
+// When a GPU is present, use its host buffer type for the CPU backend so
+// pinned memory can reduce transfers. CPU BLAS shares host memory with CPU,
+// and the scheduler sends unsupported operations to the CPU backend.
 static ggml_backend_sched_t backend_sched_new(BackendPair bp, int max_nodes) {
     ggml_backend_t             backends[2] = { bp.backend, bp.cpu_backend };
     ggml_backend_buffer_type_t bufts[2]    = { NULL, NULL };

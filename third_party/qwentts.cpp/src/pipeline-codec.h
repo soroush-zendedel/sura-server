@@ -53,14 +53,13 @@ static const int CODEC_SNAP_SLOTS = 8;
 static const int CODEC_STREAM_CLASSES = 4;
 
 // One static stream graph of chunk width T and lane count M: built
-// once, allocated once, replayed with per chunk uploads of codes,
+// once, scheduler allocated for replay, with per chunk uploads of codes,
 // positions, ring rows, and the sliding window mask of every lane.
 // Lane m reads and writes stream state set m; the staging graphs bind
 // the single staging set instead (M = 1, set stream_sets - 1).
 struct CodecStreamGraph {
     struct ggml_context * ctx    = nullptr;
     struct ggml_cgraph *  gf     = nullptr;
-    ggml_gallocr_t        galloc = nullptr;
     struct ggml_tensor *  codes  = nullptr;  // [T, K, M] i32
     struct ggml_tensor *  pos    = nullptr;  // [T * M] i32
     struct ggml_tensor *  rows   = nullptr;  // [T, 1, M] i64

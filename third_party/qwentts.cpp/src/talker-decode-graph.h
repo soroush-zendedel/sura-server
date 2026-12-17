@@ -1,13 +1,12 @@
 #pragma once
 // talker-decode-graph.h: one static batched talker decode graph, built
-// per (attention window class, batch width N) and replayed directly on
-// the backend. The kv window rounds up in 256 step spans; every input
+// per (attention window class, batch width N) and replayed by the backend
+// scheduler. The kv window rounds up in 256 step spans; every input
 // re-uploads before each replay: positions, kv rows, and masks carry
 // the moving per-slot n_past, the frame code ids and the overlay rows
 // carry each slot's previous frame, so nothing bakes and the allocator
 // contract holds. The graph always covers KV sets [0, N).
 
-#include "ggml-alloc.h"
 #include "ggml.h"
 
 #include <vector>
@@ -15,7 +14,6 @@
 struct TalkerDecodeGraph {
     struct ggml_context *    ctx     = nullptr;
     struct ggml_cgraph *     gf      = nullptr;
-    ggml_gallocr_t           galloc  = nullptr;
     struct ggml_tensor *     ids_in  = nullptr;  // [(1 + n_acoustic) * N] i32, group major: g * N + slot
     struct ggml_tensor *     overlay = nullptr;  // [hidden, N] f32
     struct ggml_tensor *     pos_in  = nullptr;  // [N] i32
@@ -30,10 +28,6 @@ struct TalkerDecodeGraph {
 };
 
 static void talker_decode_graph_free(TalkerDecodeGraph * tg) {
-    if (tg->galloc) {
-        ggml_gallocr_free(tg->galloc);
-        tg->galloc = nullptr;
-    }
     if (tg->ctx) {
         ggml_free(tg->ctx);
         tg->ctx = nullptr;

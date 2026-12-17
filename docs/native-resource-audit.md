@@ -50,7 +50,7 @@ capacity.
 | Buffered output | `qt_audio` owns a full float32 result allocated by synthesis. | Prefer streaming for server turns; otherwise cap duration and account for full output memory. Always call `qt_audio_free`. |
 | Streaming output | Callback samples are valid only until callback return. Blocking callback code stalls inference; in batch mode it runs on the engine worker. | Copy/transfer to a bounded queue quickly and send from an independent I/O loop. Define overflow/backpressure behavior. |
 | Buffered codec chunks | `codec_chunk_sec` affects buffered decode only. Smaller chunks reduce peak decode memory to a floor but repeat left-context work and introduce a small residual. | Do not tune it expecting impact on streaming decode. Benchmark quality, latency, and memory if buffered mode is used. |
-| Backend choice | `GGML_BACKEND` can force a registered backend. This project's CMake disables GPU backends and builds CPU. | Keep backend selection fixed to supported CPU behavior in the server; do not expose unrelated upstream backend switches. |
+| Backend choice | `GGML_BACKEND` can force a registered backend. This project's CMake disables GPU backends and enables BLAS by default. | The runtime core exposes `SURA_BACKEND=cpu|blas`; do not expose unrelated upstream backend switches. See the [interface reference](interface-reference.md). |
 | Build CPU features | ggml build options select instruction sets, OpenMP, LTO, sanitizers, and architecture-specific code. | These are build/package decisions, not runtime `.env` settings. Document CPU baseline so binaries run on supported hosts. |
 
 ## Why these bounds should not all be removed
@@ -117,15 +117,18 @@ only settings it validates, documents, and can support.
 The source audit and local smoke runs do not establish peak resource use or
 best thread count across hosts. Before release, measure the target model and
 persona under the actual container CPU/memory constraints. Record hardware,
-cpuset, quota, physical-core selection, thread count, peak RSS, TTFA, total
-generation time, RTF, and output validity. Also exercise large text/reference
-requests, maximum generated duration, busy admission, queue overflow, OOM
+cpuset, quota, physical-core selection, thread count, peak RSS, time to first
+frame codes, true time to first audio callback, total generation time, RTF,
+and output validity. Also exercise large text/reference requests, maximum
+generated duration, busy admission, queue overflow, OOM
 diagnostics, cancellation, and container restart behavior.
 
 After adding the automatic CPU selection, `qwen-core`, `qwen-tts`, and
 `test-abi-c` rebuilt successfully. A local synthesis smoke run selected six
 threads on the six-physical-core host, completed with valid WAV output, and
-reported 128 ms TTFA, 2.56 seconds of audio, and 1.359 RTF. This confirms
+reported 128 ms to first frame codes, 2.56 seconds of audio, and 1.359 RTF. The
+engine metric is recorded before codec audio is available, so it is not true
+time to first audio in buffered mode. This confirms
 initialization and synthesis with the new default on this host; it does not
 prove all six cores were saturated or validate cgroup quotas on Docker.
 
@@ -133,15 +136,15 @@ A controlled local comparison then used the development CLI's explicit
 `--threads` override with the same model pair, neutral reference, input text,
 and seed on both runs:
 
-| Setting | Frames / audio | Engine time | RTF | TTFA | Process CPU | Peak RSS |
+| Setting | Frames / audio | Engine time | RTF | First frame codes | Process CPU | Peak RSS |
 |---|---:|---:|---:|---:|---:|---:|
 | 6 workers (physical-core count) | 59 / 4.72 s | 6.204 s | 1.314 | 143.3 ms | 515% average | 3,019,024 KiB |
 | 12 workers (logical CPU count) | 59 / 4.72 s | 6.916 s | 1.465 | 161.6 ms | 1,001% average | 3,016,252 KiB |
 
 Both outputs were valid mono 24 kHz, 16-bit PCM WAV files. On this single
 controlled run, using 12 workers raised measured CPU utilization but made
-generation about 11.5% slower than six workers, with slightly worse TTFA and
-similar peak memory. This supports the physical-core-only default for this
+generation about 11.5% slower than six workers, with a slower first-code time
+and similar peak memory. This supports the physical-core-only default for this
 host/model workload; repeat measurements are required before generalizing.
 The CLI `--threads` flag is a development benchmark control, not a
 `sura-server` runtime setting.

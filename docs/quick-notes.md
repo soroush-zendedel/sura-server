@@ -54,9 +54,9 @@ and required runtime libraries, so it can run without source code or a compiler.
   outside the source tree.
 - A local synthesis smoke run loaded the Qwen3-TTS Base talker and 12 Hz codec,
   used the licensed `default/neutral.wav` persona, and wrote a valid WAV file.
-- The `sura-server` application itself is not implemented yet. Its `src/`,
-  `include/`, and `tests/` directories are still empty skeletons; CMake,
-  Dockerfile, and Compose are placeholders.
+- The native runtime core and its public header are implemented. The WebSocket
+  service and process entry point are still pending; Dockerfile and Compose
+  remain placeholders.
 
 The local model and persona directories are supplied through workspace symlinks.
 They are development inputs, not files to copy into the source archive or commit
@@ -96,9 +96,11 @@ The local smoke run reported:
 - **Total generation:** about 4.44 seconds.
 - **RTF:** about 1.355, meaning generation took about 1.355 times the audio's
   playback duration on that machine.
-- **Time to first audio (TTFA):** about 147 ms, measured by the engine from
-  synthesis start until the first generated audio frame was available. This
-  does not include future WebSocket transport or client playback startup.
+- **Time to first frame codes:** about 147 ms, measured by the engine from
+  synthesis start until the first acoustic code frame was ready. This is not
+  time to decoded audio: in buffered CLI mode, codec decoding happens later.
+  A future server should measure TTFA at the first audio callback (and can
+  separately report first codes, queue wait, and transport time).
 - **Average autoregressive work:** about 54 ms per generated frame in the
   engine's report. This is inference timing, not the 80 ms of audio represented
   by each frame.
@@ -107,7 +109,8 @@ A second local run used a longer input and produced a separate measurement:
 
 - **Generated audio:** 5.76 seconds, 72 frames, mono 24 kHz, 16-bit PCM WAV.
 - **Engine generation:** 7.69 seconds; **RTF:** 1.335.
-- **TTFA:** 148.4 ms; autoregressive work averaged 54.73 ms per frame.
+- **First frame codes:** 148.4 ms; autoregressive work averaged 54.73 ms per
+  frame. This engine metric does not include buffered codec decoding.
 - **CPU setting:** six ggml worker threads; process-level `/usr/bin/time`
   reported 527% average CPU utilization over the whole command.
 - **Peak process RSS:** 3,088,988 KiB (about 2.95 GiB), including model loading,

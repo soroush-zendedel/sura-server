@@ -520,9 +520,8 @@ static struct ggml_tensor * codec_stream_chain_append(PipelineCodec *       pc,
 
     // Same module chain as pipeline_codec_decode with the stateful
     // batched variants threaded through the persistent stream slices.
-    // The quantizer uses the alignment safe variant: no scheduler input
-    // duplication happens on the direct backend compute path. Codes
-    // flatten to [T * M, K] column gathers via the lane major layout.
+    // The quantizer uses the alignment safe variant. Codes flatten to
+    // [T * M, K] column gathers via the lane major layout.
     struct ggml_tensor * h = quant_decode_stream_batch(gctx, &pc->qdec, codes_in);  // [512, T, M] C-first
     h                      = ggml_cont(gctx, ggml_transpose(gctx, h));              // [T, 512, M] T-first
     h = qwen_causal_conv1d_stream(gctx, gf, pc->pre_conv_w, pc->pre_conv_b, h, 3, 1, slice(pc->stream_pre_conv));
@@ -589,17 +588,6 @@ static bool codec_stream_graph_build(PipelineCodec * pc, int cls, int M, bool st
 
     struct ggml_tensor * h = codec_stream_chain_append(pc, gctx, gf, codes_in, pos_in, rows_in, mask_in, set0, M);
 
-    sg->galloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(pc->backend));
-    if (!sg->galloc || !ggml_gallocr_alloc_graph(sg->galloc, gf)) {
-        qt_log(QT_LOG_ERROR, "[Pipeline] stream graph allocation failed (T=%d, M=%d)", T, M);
-        if (sg->galloc) {
-            ggml_gallocr_free(sg->galloc);
-        }
-        ggml_free(sg->ctx);
-        *sg = {};
-        return false;
-    }
-
     sg->gf    = gf;
     sg->codes = codes_in;
     sg->pos   = pos_in;
@@ -634,6 +622,13 @@ static bool codec_stream_run(PipelineCodec *    pc,
     const int K    = TOKENIZER_NUM_CODEBOOKS;
     const int ring = CODEC_STREAM_RING;
 
+    ggml_backend_sched_reset(pc->sched);
+    if (!ggml_backend_sched_alloc_graph(pc->sched, sg->gf)) {
+        qt_log(QT_LOG_ERROR, "[Pipeline] stream scheduler allocation failed (T=%d, M=%d)", T, M);
+        ggml_backend_sched_reset(pc->sched);
+        return false;
+    }
+
     ggml_backend_tensor_set(sg->codes, codes, 0, (size_t) T * (size_t) K * (size_t) M * sizeof(int32_t));
 
     sg->pos_buf.resize((size_t) T * (size_t) M);
@@ -654,7 +649,7 @@ static bool codec_stream_run(PipelineCodec *    pc,
     tok_trans_build_stream_mask(pos0.data(), T, M, ring, pc->transformer.sliding_window, sg->mask_buf);
     ggml_backend_tensor_set(sg->mask, sg->mask_buf.data(), 0, sg->mask_buf.size() * sizeof(float));
 
-    enum ggml_status st = ggml_backend_graph_compute(pc->backend, sg->gf);
+    enum ggml_status st = ggml_backend_sched_graph_compute(pc->sched, sg->gf);
     if (st != GGML_STATUS_SUCCESS) {
         qt_log(QT_LOG_ERROR, "[Pipeline] stream graph_compute status=%d", (int) st);
         return false;
@@ -962,9 +957,6 @@ void pipeline_codec_free(PipelineCodec * pc) {
     graph_arena_free(&pc->dec_arena);
     if (pc->stream_ready) {
         auto graph_release = [](CodecStreamGraph & sg) {
-            if (sg.galloc) {
-                ggml_gallocr_free(sg.galloc);
-            }
             if (sg.ctx) {
                 ggml_free(sg.ctx);
             }

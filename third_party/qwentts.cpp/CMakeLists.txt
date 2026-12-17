@@ -40,9 +40,15 @@ if(NOT MSVC)
     add_compile_definitions(_FORTIFY_SOURCE=2)
 endif()
 
-# This vendored build is CPU-only. Keep GPU backends disabled even if parent
-# CMake configuration or machine defaults request them.
-foreach(backend CUDA METAL VULKAN SYCL BLAS HIP MUSA CANN OPENCL OPENVINO RPC WEBGPU VIRTGPU ZDNN ZENDNN HRX HEXAGON ET ACCELERATE)
+# This vendored build is CPU-only. BLAS is an optional CPU backend and remains
+# off unless explicitly enabled by the server build configuration.
+option(SURA_ENABLE_BLAS "Enable the optional ggml BLAS CPU backend" ON)
+if(SURA_ENABLE_BLAS)
+    set(GGML_BLAS ON CACHE BOOL "Enable ggml BLAS backend" FORCE)
+else()
+    set(GGML_BLAS OFF CACHE BOOL "BLAS backend disabled for ordinary sura-server builds" FORCE)
+endif()
+foreach(backend CUDA METAL VULKAN SYCL HIP MUSA CANN OPENCL OPENVINO RPC WEBGPU VIRTGPU ZDNN ZENDNN HRX HEXAGON ET ACCELERATE)
     set(GGML_${backend} OFF CACHE BOOL "${backend} backend disabled for sura-server" FORCE)
 endforeach()
 set(GGML_CPU ON CACHE BOOL "CPU backend enabled for sura-server" FORCE)
@@ -52,12 +58,12 @@ add_subdirectory(ggml)
 # Shared compile options and ggml linkage
 macro(link_ggml_backends target)
     target_include_directories(${target} PRIVATE
-        ${CMAKE_SOURCE_DIR}/src
-        ${CMAKE_SOURCE_DIR}
-        ${CMAKE_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
     )
     target_include_directories(${target} SYSTEM PRIVATE
-        ${CMAKE_SOURCE_DIR}/ggml/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/ggml/include
     )
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /wd4100 /wd4505)
@@ -69,7 +75,7 @@ macro(link_ggml_backends target)
     if(TARGET ggml-base)
         target_link_libraries(${target} PRIVATE ggml-base)
     endif()
-    foreach(backend cpu)
+    foreach(backend cpu blas)
         if(TARGET ggml-${backend})
             get_target_property(CURRENT_BACKEND_TYPE ggml-${backend} TYPE)
             if (CURRENT_BACKEND_TYPE STREQUAL "MODULE_LIBRARY")
@@ -146,8 +152,8 @@ else()
     target_compile_options(test-abi-c PRIVATE -Wall -Werror -pedantic)
 endif()
 target_include_directories(test-abi-c PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_BINARY_DIR}
 )
 target_link_libraries(test-abi-c PRIVATE qwen-core)
 link_ggml_backends(test-abi-c)

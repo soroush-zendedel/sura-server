@@ -33,12 +33,11 @@
 //
 // Graph metadata lives in a caller owned static frame graph per batch
 // width N, built lazily on the first frame at a given N, then replayed
-// directly on the backend with an N * 4 byte code id upload per call.
+// through the backend scheduler with an N * 4 byte code id upload per call.
 
 #include "code-predictor-graph.h"
 #include "code-predictor-weights.h"
 #include "debug.h"
-#include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "kv-cache.h"
@@ -207,14 +206,6 @@ static struct ggml_tensor * code_predictor_layer_forward(struct ggml_context *  
 // Baked inputs of one predictor pass: positions, kv rows and the
 // causal mask upload once after allocation, then every replay reuses
 // them.
-struct CodePredPassBake {
-    struct ggml_tensor * pos;
-    struct ggml_tensor * rows;
-    struct ggml_tensor * mask;
-    int                  T;
-    int                  n_past;
-};
-
 // Upload the baked inputs of every recorded pass. n_kv_pad is the
 // constant mask width shared by all flavors.
 static void code_predictor_bake_upload(const std::vector<CodePredPassBake> & bake, int N, int n_kv_pad) {
@@ -262,7 +253,7 @@ static void code_predictor_bake_upload(const std::vector<CodePredPassBake> & bak
 // is the host written c0) and writes the ids it samples from
 // lm_head[g_head] into row g_head + 1, so passes replay with no logits
 // readback. Passes chained in one graph execute in node insertion
-// order on the direct backend compute path, so each pass reads the
+// order through the backend scheduler, so each pass reads the
 // codes row and the kv rows its predecessors wrote. use_flash_attn /
 // clamp_fp16 apply to every layer. logits_out receives the pass
 // logits, bake records the inputs to upload after allocation.
@@ -364,14 +355,13 @@ static void code_predictor_pass_append(struct ggml_context *           gctx,
 
 // Build the unrolled frame graph over sets [0, N): the T=2 prefill and
 // the n_acoustic - 1 steps chained in one static cgraph, so a frame
-// replays in a single backend compute. talker_embd_table feeds the
+// replays in one scheduler compute. talker_embd_table feeds the
 // prefill c0 embedding, each step embeds through its own codebook
 // table. Pass order in the node list carries the data dependencies:
 // every step reads the codes row and the kv rows its predecessors
 // wrote.
 static bool code_predictor_frame_graph_build(const CodePredictorWeights * cw,
                                              KVCache *                    kv,
-                                             ggml_backend_t               backend,
                                              struct ggml_tensor *         talker_embd_table,
                                              struct ggml_tensor *         hidden_bridge,
                                              SamplerInputs *              sp,
@@ -393,24 +383,16 @@ static bool code_predictor_frame_graph_build(const CodePredictorWeights * cw,
     }
     struct ggml_cgraph * gf = ggml_new_graph_custom(cp->ctx, max_nodes, false);
 
-    std::vector<CodePredPassBake> bake;
-    bake.reserve((size_t) n_acoustic);
+    cp->bake.clear();
+    cp->bake.reserve((size_t) n_acoustic);
     struct ggml_tensor * logits = NULL;
 
     code_predictor_pass_append(cp->ctx, gf, cw, kv, talker_embd_table, hidden_bridge, sp, 0, N, use_flash_attn,
-                               clamp_fp16, &logits, bake);
+                               clamp_fp16, &logits, cp->bake);
     for (int g = 1; g < n_acoustic; g++) {
         code_predictor_pass_append(cp->ctx, gf, cw, kv, cw->codec_embedding[(size_t) (g - 1)], NULL, sp, g, N,
-                                   use_flash_attn, clamp_fp16, &logits, bake);
+                                   use_flash_attn, clamp_fp16, &logits, cp->bake);
     }
-
-    cp->galloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
-    if (!cp->galloc || !ggml_gallocr_alloc_graph(cp->galloc, gf)) {
-        fprintf(stderr, "[CodePredictor] FATAL: frame graph allocation failed\n");
-        code_predictor_graph_free(cp);
-        return false;
-    }
-    code_predictor_bake_upload(bake, N, kv->max_seq_len);
 
     cp->gf     = gf;
     cp->logits = logits;
@@ -428,7 +410,7 @@ static bool code_predictor_frame_graph_build(const CodePredictorWeights * cw,
 // consume subseq_base[i] + 1 .. subseq_base[i] + 15). Fills out->codes
 // as [N * 16] slot major. dump_dir may be NULL and applies to slot 0.
 static bool code_predictor_frame_step(const CodePredictorWeights * cw,
-                                      ggml_backend_t               backend,
+                                      ggml_backend_sched_t         sched,
                                       CodePredGraph *              frame_graph,
                                       SamplerInputs *              sp,
                                       const int32_t *              c0,
@@ -441,10 +423,17 @@ static bool code_predictor_frame_step(const CodePredictorWeights * cw,
     const int n_acoustic = cw->num_acoustic_codebooks;
     const int n_codes    = n_acoustic + 1;
 
+    ggml_backend_sched_reset(sched);
+    if (!ggml_backend_sched_alloc_graph(sched, frame_graph->gf)) {
+        fprintf(stderr, "[CodePredictor] FATAL: frame scheduler allocation failed\n");
+        ggml_backend_sched_reset(sched);
+        return false;
+    }
+    const int n_kv_pad = frame_graph->bake.empty() ? 0 : (int) frame_graph->bake.front().mask->ne[0];
+    code_predictor_bake_upload(frame_graph->bake, N, n_kv_pad);
     ggml_backend_tensor_set(sp->codes, c0, 0, (size_t) N * sizeof(int32_t));
     sampler_inputs_upload(sp, temperature, seed, subseq_base, N);
-
-    if (ggml_backend_graph_compute(backend, frame_graph->gf) != GGML_STATUS_SUCCESS) {
+    if (ggml_backend_sched_graph_compute(sched, frame_graph->gf) != GGML_STATUS_SUCCESS) {
         fprintf(stderr, "[CodePredictor] FATAL: frame graph compute failed\n");
         return false;
     }
