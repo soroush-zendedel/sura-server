@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "layout": "one directory per persona; one WAV per supported emotion ID",
+  "emotion_ids": [
+    "amused", "anger", "anxious", "calm", "cheerful", "compassionate",
+    "confident", "curious", "determined", "disgusted", "embarassed",
+    "excited", "gently", "nervous", "neutral", "playfully", "relieved",
+    "romantic", "sadness", "sarcastic", "surprised", "terrified", "tired",
+    "urgent", "whisper"
+  ],
+  "redistribution_status": "review provenance and license before release"
+}

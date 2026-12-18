@@ -10,6 +10,8 @@ acceptance criteria remain authoritative in the [main README](../README.md).
   HTTP endpoints, and configuration.
 - [WebSocket protocol](websocket-protocol.md): messages, ordering, limits, and
   audio framing.
+- [Real-time playback plan](realtime-playback-plan.md): separate plans for a
+  playback client over the current WebSocket API and a future WebRTC transport.
 - [Asset operations](asset-operations.md): models, persona files, transcripts,
   and conditioning cache behavior.
 - [Build and packaging](build-and-packaging.md): dependencies, CMake targets,

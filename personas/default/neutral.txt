@@ -1,0 +1,1 @@
+Hello, this is a voice cloning benchmark. We are testing how quickly the system can generate speech using a cached voice profile in a future implementation.

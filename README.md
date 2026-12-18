@@ -119,6 +119,11 @@ and their remaining acceptance work, see
 For planned future MCP discovery/tool exposure, see
 [`docs/mcp-integration-plan.md`](docs/mcp-integration-plan.md). The current
 service is an HTTP/WebSocket API and does not implement MCP.
+For planned real-time listening, see
+[`docs/realtime-playback-plan.md`](docs/realtime-playback-plan.md), which
+defines separate development tracks for a playback client over the current
+WebSocket PCM API and a future WebRTC media transport. Neither playback client
+nor WebRTC transport is implemented yet.
 
 ## Runtime baseline and dependency chain
 
