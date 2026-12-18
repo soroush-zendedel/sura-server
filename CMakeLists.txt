@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(SURA_ENABLE_BLAS "Build the optional ggml BLAS CPU backend" ON)
+find_package(Boost 1.75 REQUIRED COMPONENTS system json)
 
 # The runtime core uses qwentts.cpp directly. No source or runtime dependency
 # on the parent Sura Python application is introduced.
@@ -25,10 +26,14 @@ add_library(sura-protocol-core STATIC src/protocol_core.cpp)
 target_include_directories(sura-protocol-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(sura-protocol-core PUBLIC cxx_std_17)
 
+add_executable(sura-server src/server.cpp)
+target_link_libraries(sura-server PRIVATE sura-runtime sura-protocol-core Boost::system Boost::json)
+target_compile_features(sura-server PRIVATE cxx_std_17)
+
 if(BUILD_TESTING)
     add_executable(test-protocol-core tests/test-protocol-core.cpp)
     target_link_libraries(test-protocol-core PRIVATE sura-protocol-core)
     add_test(NAME protocol-core COMMAND test-protocol-core)
 endif()
 
-message(STATUS "sura-server native runtime core enabled; WebSocket service is not implemented yet")
+message(STATUS "sura-server native runtime and WebSocket service targets enabled")

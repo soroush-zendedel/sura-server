@@ -4,10 +4,10 @@ This guide explains how the standalone C++ project is intended to compile and
 package its third-party inference engine. It is written for developers new to
 C++ builds and Docker packaging.
 
-**Current state:** the root CMake project builds the native runtime core and
-vendored inference engine. The WebSocket service and process entry point are
-not implemented, and the `Dockerfile` and Compose file remain placeholders.
-The build commands compile native libraries only; they do not start a server.
+**Current state:** the root CMake project builds the native runtime core,
+vendored inference engine, and local WebSocket executable. The `Dockerfile` and
+Compose file remain placeholders. A successful local build can start a server
+when model and persona assets are provided.
 
 Product behavior and acceptance requirements live in the project
 [`README.md`](../README.md). This guide explains the build mechanics.
@@ -46,6 +46,7 @@ source code
 sura-server/
   CMakeLists.txt                 # top-level native runtime build
   src/runtime.cpp                # native qwentts runtime adapter
+  src/server.cpp                 # local Boost.Beast WebSocket process
   src/protocol_core.cpp          # bounded transport-independent turn state
   include/sura-server/           # runtime and protocol-core headers
   tests/                         # focused protocol-core unit test
@@ -115,16 +116,24 @@ fully static executable.
 
 ## Intended local build commands
 
-The native runtime core can be compiled with:
+Install the WebSocket service's native build dependencies on Ubuntu/Debian:
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake libboost-system-dev libboost-json-dev libopenblas-dev
+```
+
+Build the native service with:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target sura-runtime qwen-tts test-abi-c --parallel
+cmake --build build --target sura-server sura-runtime qwen-tts test-abi-c --parallel
 ```
 
 The first command configures; the second compiles. `build/` is generated output
-and must remain ignored. The `sura-server` executable target does not exist
-until the transport/service phase is implemented.
+and must remain ignored. The executable loads models at startup and listens on
+loopback by default. See the [interface reference](interface-reference.md) and
+[WebSocket protocol](websocket-protocol.md) before connecting a client.
 
 The build should fail clearly if compiler/CMake prerequisites, pinned ggml
 sources, or supported CPU features are missing. It should not download model
@@ -182,14 +191,11 @@ download hundreds of megabytes.
 - Record local compatibility patches so a future upstream update can reapply
   or eliminate them deliberately.
 
-## Milestones before this guide can become executable
+## Remaining deployment milestones
 
-1. Confirm the full `ggml` source is complete and matches the recorded revision.
-2. Fix and document engine CMake subdirectory path assumptions.
-3. Add a minimal native smoke target that links `qwen-core`, loads the target
-   model pair, and emits valid audio on CPU.
-4. Implement the WebSocket server and turn lifecycle, then link it to the same
-   engine target.
-5. Add the actual Docker builder/runtime stages and Compose configuration.
-6. Run CPU compilation, ABI smoke, model smoke, and container-level checks;
-   record exact commands and observed output here.
+1. Add the Docker builder/runtime stages and Compose configuration, keeping the
+   inference endpoint private and using persistent named volumes.
+2. Provide an explicit, pinned model setup operation and persona catalog/cache.
+3. Add model-backed service checks for audio framing, cancellation, disconnect,
+   restart, and resource limits using the supported container configuration.
+4. Integrate and verify the Sura client against the documented protocol.

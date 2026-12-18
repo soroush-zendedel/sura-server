@@ -3,9 +3,10 @@
 **Status:** architecture and implementation source of truth. The native CMake
 runtime core now links the pinned inference engine and reads `SURA_BACKEND` for
 CPU/BLAS selection. A transport-independent protocol core now implements
-readiness and bounded per-connection turn/text state. The WebSocket service,
-process entry point, inference integration, Docker runtime, and end-to-end
-acceptance checks remain to be implemented.
+readiness, bounded turn/text state, and shared inference admission. A local WebSocket service and process
+entry point now connect that core to native streaming inference. Persona asset
+management, Docker runtime, Sura-client integration, and end-to-end acceptance
+remain to be implemented.
 
 ## Project layout
 
@@ -33,8 +34,8 @@ needed source are retained. CUDA, Vulkan, SYCL, Metal, GPU build scripts,
 upstream demo server, model conversion/download utilities, sample voice assets,
 and GPU-specific test logs are excluded. The matching `ggml` CPU source is
 vendored under `third_party/qwentts.cpp/ggml` at revision
-`c044c6f03892f9d5e98213b05f8afea1f8b0d3c9`. The native runtime core is
-implemented; the network service and deployment files are still placeholders.
+`c044c6f03892f9d5e98213b05f8afea1f8b0d3c9`. The native runtime core and local
+WebSocket process are implemented; deployment files are still placeholders.
 
 ## Build and runtime artifact goal
 
@@ -95,6 +96,8 @@ For implemented runtime environment settings and their current integration
 state, see [`docs/interface-reference.md`](docs/interface-reference.md).
 For the implemented transport-independent turn-state component and its
 current bounds, see [`docs/protocol-core.md`](docs/protocol-core.md).
+For WebSocket v1 messages, binary audio framing, limits, and current asset
+constraints, see [`docs/websocket-protocol.md`](docs/websocket-protocol.md).
 
 ## Runtime baseline and dependency chain
 
@@ -279,9 +282,15 @@ turn ordering, or cancellation behavior.
 
 ## Private WebSocket protocol direction
 
-Use a versioned, language-neutral protocol on the private Docker network. A
-single connection should carry JSON control messages and turn-associated
-binary audio. Example request messages:
+Use the versioned, language-neutral WebSocket v1 protocol documented in
+[`docs/websocket-protocol.md`](docs/websocket-protocol.md). A single connection
+carries JSON control messages and turn-associated binary audio. Example
+request messages:
+
+The current local executable binds to `127.0.0.1:1129` by default and serves
+the protocol at `/v1/tts`. Its complete CLI settings and the wire contract are
+listed in [`docs/interface-reference.md`](docs/interface-reference.md) and
+[`docs/websocket-protocol.md`](docs/websocket-protocol.md).
 
 ```json
 {"type":"start","turn_id":"t-123","persona_id":"default","emotion_id":"neutral"}
@@ -290,11 +299,16 @@ binary audio. Example request messages:
 {"type":"cancel","turn_id":"t-123"}
 ```
 
-Define the full protocol before shipping: ready/accepted and terminal events,
-audio encoding and sample format, binary frame metadata, ordering, size limits,
-duplicate/unknown turn handling, concurrency, error codes, and connection-close
-behavior. Every frame and event must be associated with a turn ID. Start with
-one active inference per model context and explicit `busy` behavior.
+The current protocol defines ready/accepted and terminal events, PCM format,
+binary frame metadata, ordering, size limits, duplicate/unknown turn handling,
+single-inference concurrency, and error codes. Every audio frame and turn event
+is associated with a turn ID. Authentication, TLS, asset catalogs, and
+production disconnect/restart acceptance remain open for later phases.
+The local executable bounds queued audio to 1 MiB per connection by default;
+`--max-audio-queue-bytes` can configure that limit from 64 KiB to 64 MiB for
+deployment needs and focused acceptance checks.
+The WebSocket idle timeout defaults to 300 seconds and can be set with
+`--websocket-idle-timeout-seconds`; `0` disables the timeout.
 
 ### Cancellation contract to verify
 
@@ -458,11 +472,10 @@ inputs, CPU use, and WAV paths are recorded in
 [`docs/streaming-parallelism-progress.md`](docs/streaming-parallelism-progress.md)
 and the [backend benchmark report](docs/backend-benchmarks.md).
 
-The future server runtime core accepts `SURA_BACKEND=cpu` or
-`SURA_BACKEND=blas`, but its setting applies to one initialized runtime; there
-is not yet a server process that routes streaming and batch turns to separate
-backend instances. The mode-based selection described above currently applies
-to the standalone development CLI.
+The server process accepts `SURA_BACKEND=cpu` or `SURA_BACKEND=blas` for its
+single initialized runtime. It does not choose a different backend by output
+mode. The mode-based selection described above applies to the standalone
+development CLI only.
 
 Install the development package for the BLAS library first. For OpenBLAS, use a
 separate build directory and select the OpenBLAS vendor explicitly:
@@ -524,13 +537,18 @@ OpenBLAS results and comparison commands, see
 3. **Streaming/cancellation spike:** verify callback frame format, first-frame
    behavior, threading, and the strongest cancellation guarantee actually
    supported.
-4. **Protocol core — initial state component implemented:** bounded turn state,
-   validation, readiness, ID reuse rules, and cancellation-fence transition
-   exist without Docker/network dependencies. JSON validation, inference
-   integration, concurrent connection handling, stable wire errors, and
-   protocol acceptance remain open.
-5. **WebSocket service:** implement JSON controls, binary audio framing,
-   disconnect handling, per-turn output fencing, and the observability module.
+4. **Protocol core — state component implemented:** bounded turn state,
+   validation, readiness, ID reuse rules, shared inference admission, and the
+   cancellation-fence transition exist without Docker/network dependencies.
+   Runtime fault-injection and broader protocol acceptance remain open.
+5. **WebSocket service — initial local implementation complete:** JSON controls,
+   binary audio framing, readiness, bounded queues, one-turn admission,
+   cancellation output fencing, and basic process lifecycle are implemented.
+   Focused local checks verified model-backed audio, input backpressure,
+   cancellation after audio begins, two-client busy admission, disconnect
+   recovery, clean process restart, and output-queue saturation at both the
+   65,536-byte configured limit and the 1 MiB default. Broader concurrency,
+   production disconnect/restart, and observability acceptance remain open.
 6. **Asset operations:** implement model selection and explicit download,
    persona discovery, transcript handling, and persistent conditioning cache.
 7. **Docker deployment:** add CPU-only image and Compose services with private

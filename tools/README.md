@@ -36,6 +36,76 @@ uses the BLAS vendor it was linked against.
 Ubuntu's package does not provide `blis.pc`; verify the package's header and
 library locations and pass the header directory to CMake as shown below.
 
+## Smoke-check the local WebSocket service
+
+After starting `sura-server`, verify its WebSocket v1 handshake, readiness,
+and basic request validation with the standard-library Python client:
+
+```bash
+python3 tools/websocket-smoke.py --host 127.0.0.1 --port 1129
+```
+
+It also runs against a service that is listening but not ready because model
+or persona assets could not be loaded. See
+[`docs/websocket-protocol.md`](../docs/websocket-protocol.md) for wire details.
+
+With valid model and persona assets loaded, run the native WebSocket acceptance
+checks:
+
+```sh
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129
+```
+
+This generates a short audio turn, validates the binary PCM frame sequence,
+exercises input backpressure and cancellation fencing, and checks disconnect
+recovery. It uses a long prompt for the cancellation stress case, so native
+prefill may make that check take more than a minute. It does not saturate the
+output queue; see the [protocol guide](../docs/websocket-protocol.md) for the
+scope and recorded result.
+
+Run only the two-client admission check or the disconnect-during-inference
+recovery check with:
+
+```sh
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 \
+  --only-concurrency
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 \
+  --only-disconnect-during-inference
+```
+
+For output-queue pressure, start the server with a smaller bound such as
+`--max-audio-queue-bytes 65536`, leave the client unread during generation,
+and sample server memory with:
+
+```sh
+SERVER_PID="$(pgrep -n -f 'sura-server --talker')"
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 \
+  --only-output-backpressure --pid "$SERVER_PID" \
+  --audio-queue-bytes 65536 --stall-seconds 45
+```
+
+The acceptance client requires Linux `/proc` for RSS measurement. It verifies
+the `output_backpressure` response, that no later audio is sent for the failed
+turn, and that a later turn can be admitted. Both the 65,536-byte configured
+limit and the 1 MiB default have passed this check.
+To check the normal 1 MiB default, start the server without
+`--max-audio-queue-bytes`, set `--websocket-idle-timeout-seconds 900`, and
+redirect stderr to a log file. Pass `--audio-queue-bytes 1048576` and
+`--log-file` to the client; it uses a longer utterance and starts reading as
+soon as the server logs the queue overflow.
+
+For a process restart check, stop the server with SIGINT, start it again with
+the same model/persona arguments, and run `tools/websocket-smoke.py` to confirm
+that it returns to `ready`. This verifies startup readiness; it does not test
+Docker or persistent asset state.
+
+To repeat only the check that cancels after receiving its first audio frame:
+
+```sh
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 \
+  --only-cancel-after-audio
+```
+
 The examples below assume the repository root is the current directory and
 that model files are stored under `models/`. Set `BENCH_ROOT` if you run them
 from another directory. Change the build directory names if your CMake build

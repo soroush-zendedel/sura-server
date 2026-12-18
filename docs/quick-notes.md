@@ -7,11 +7,11 @@ are explained in [`build-and-packaging.md`](build-and-packaging.md).
 
 ## The project in one minute
 
-`sura-server` is planned as a separate C++ service that generates speech with
-Qwen3-TTS. The existing Sura client will send text and turn controls to it and
-receive audio. The server will own the Qwen model, voice conditioning,
-inference, and its private connection protocol. Sura will own host-specific
-tasks such as playback, saving, and forwarding audio.
+`sura-server` is a separate C++ service in development that generates speech
+with Qwen3-TTS. The local process accepts WebSocket text and turn controls and
+returns audio. The server owns the Qwen model, configured voice conditioning,
+inference, and its private connection protocol. Sura client integration and
+host-specific playback, saving, and forwarding are still pending.
 
 The main reason for moving this work from the earlier Python/NumPy-based
 runtime to C++ is an efficient, self-contained native inference service. The
@@ -54,9 +54,8 @@ and required runtime libraries, so it can run without source code or a compiler.
   outside the source tree.
 - A local synthesis smoke run loaded the Qwen3-TTS Base talker and 12 Hz codec,
   used the licensed `default/neutral.wav` persona, and wrote a valid WAV file.
-- The native runtime core and its public header are implemented. The WebSocket
-  service and process entry point are still pending; Dockerfile and Compose
-  remain placeholders.
+- The native runtime core, bounded protocol state, and local WebSocket process
+  are implemented. Dockerfile and Compose remain placeholders.
 
 The local model and persona directories are supplied through workspace symlinks.
 They are development inputs, not files to copy into the source archive or commit
@@ -99,7 +98,7 @@ The local smoke run reported:
 - **Time to first frame codes:** about 147 ms, measured by the engine from
   synthesis start until the first acoustic code frame was ready. This is not
   time to decoded audio: in buffered CLI mode, codec decoding happens later.
-  A future server should measure TTFA at the first audio callback (and can
+  The service should measure TTFA at the first audio callback (and can
   separately report first codes, queue wait, and transport time).
 - **Average autoregressive work:** about 54 ms per generated frame in the
   engine's report. This is inference timing, not the 80 ms of audio represented
@@ -129,13 +128,13 @@ part of the source tree.
 These are measurements from one local CPU run, not a performance promise or a
 comparison against the former Sura runtime. Compare runs only when hardware,
 CPU limits, model files, persona, input text, and build settings are recorded
-and held consistent. The observability requirements for the future server are
-in the README.
+and held consistent. Production observability requirements for the service are
+in the README and are not implemented yet.
 
 ## Why stream audio in chunks?
 
-The engine can invoke an audio callback while speech is being generated. This
-lets a future server begin sending audio before the whole utterance is complete.
+The engine can invoke an audio callback while speech is being generated. The
+local service forwards those chunks as audio frames before a turn completes.
 The callback's chunks are decoded PCM audio; they are distinct from the model's
 internal generation frames. Streaming can improve perceived responsiveness,
 but it does not make CPU inference finish sooner. Chunk lifetime, ordering,
@@ -143,9 +142,8 @@ backpressure, and cancellation must be handled correctly by the server.
 
 ## What comes next
 
-The transport-independent protocol core now supplies readiness and bounded
-turn/text state, but it is not connected to inference or a network listener.
-The next work is to integrate that core with `NativeRuntime`, define and
-validate the private WebSocket wire messages, then implement the local server
-process. Docker follows once local turn behavior is tested. See the README's
+The local WebSocket service now connects the protocol core to native streaming
+inference. The next work is to finish asset operations and observability,
+validate full audio/cancellation behavior with the target model and persona,
+then package the service in Docker and connect the Sura client. See the README's
 implementation phases for the complete plan.

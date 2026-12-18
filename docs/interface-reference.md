@@ -1,9 +1,9 @@
 # Runtime interface reference
 
-This guide records settings implemented by the current native runtime core.
+This guide records settings implemented by the native runtime and local
+WebSocket executable.
 Project requirements and acceptance criteria remain authoritative in the
-[main README](../README.md). The WebSocket service and executable entry point
-are still in progress, so this setting is not yet wired to Docker Compose.
+[main README](../README.md). Docker Compose wiring is not implemented.
 
 ## Runtime environment
 
@@ -25,8 +25,43 @@ setting to qwentts' low-level `GGML_BACKEND` only during `qt_init()` and then
 restores the previous process environment. CPU remains the fallback device for
 operations the BLAS backend does not implement.
 
-At this stage, `SURA_BACKEND` must be present in the process environment.
-Automatic `.env` file loading and Compose forwarding have not been implemented.
+Unset or empty `SURA_BACKEND` selects `cpu`. Automatic `.env` file loading
+and Compose forwarding have not been implemented.
+
+## Local WebSocket executable
+
+Build dependencies and exact CMake targets are listed in
+[build-and-packaging.md](build-and-packaging.md). The executable's current
+command line is:
+
+| Option | Required | Default | Effect |
+| --- | --- | --- | --- |
+| `--talker FILE` | Yes | — | Talker GGUF path. |
+| `--codec FILE` | Yes | — | 12 Hz codec GGUF path. |
+| `--persona-wav FILE` | Yes | — | Mono 24 kHz signed PCM16 WAV, at most 20 MiB. |
+| `--persona-id ID` | No | `default` | The single persona ID accepted in `start` messages. |
+| `--host ADDRESS` | No | `127.0.0.1` | Listener bind address. Binding `0.0.0.0` must be limited to a trusted private network. |
+| `--port PORT` | No | `1129` | TCP port in `1..65535`. |
+| `--backend cpu\|blas` | No | `SURA_BACKEND` or `cpu` | Backend for the native runtime. |
+| `--threads N` | No | Automatic | Explicit talker worker count; `0` keeps automatic selection. |
+| `--codec-threads N` | No | Automatic | Explicit codec worker count; `0` keeps automatic selection. |
+| `--stream-frames N` | No | Engine default (`8`) | Streaming chunk cap: `1`, `2`, `4`, or `8`. |
+| `--max-audio-queue-bytes N` | No | `1048576` | Maximum queued binary audio bytes per connection, including SURA frame headers; allowed range `65536..67108864`. |
+| `--websocket-idle-timeout-seconds N` | No | `300` | WebSocket idle timeout; `0` disables it, maximum `86400`. |
+| `--help` | No | — | Print command-line help. |
+
+Start the local service with configured paths:
+
+```sh
+./build/sura-server --talker "$TALKER" --codec "$CODEC" \
+  --persona-wav "$PERSONA_WAV" --persona-id default \
+  --host 127.0.0.1 --port 1129
+```
+
+If the files cannot be loaded, the process still opens the listener in
+`not_ready` state. It does not download assets. The WebSocket path, required
+subprotocol, events, input limits, and binary audio layout are in
+[websocket-protocol.md](websocket-protocol.md).
 
 `blas` is available only in builds configured with `-DSURA_ENABLE_BLAS=ON`
 and a supported BLAS development library. `SURA_ENABLE_BLAS` defaults to `ON`
@@ -52,9 +87,10 @@ output selects BLAS when available and otherwise CPU. Callback streaming with
 override; `--backend` takes precedence over it. Explicit BLAS selection fails
 if the build lacks a working BLAS backend. The selected backend appears in the
 CLI log. This policy applies to the standalone development CLI only; the
-server runtime core's `SURA_BACKEND` selects one backend per initialized
-runtime and is not yet wired to a server process. Either selected backend can
-run the overlap executor when streaming callbacks are active.
+server runtime's `SURA_BACKEND` selects one backend per initialized runtime,
+and the local WebSocket process also accepts `--backend cpu|blas` to override
+that environment value. Either selected backend can run the overlap executor
+when streaming callbacks are active.
 
 Intel oneMKL is a CMake-selected vendor for the generic ggml `BLAS` backend.
 `--backend mkl` verifies that the linked BLAS device reports MKL, then selects
@@ -108,29 +144,34 @@ setting has been implemented yet.
 
 ## Current integration boundary
 
-`RuntimeConfig::from_environment()` reads `SURA_BACKEND`, and
-`NativeRuntime::initialize()` applies it while initializing the pinned native
-engine. There is not yet a `sura-server` process entry point to call these
-functions, nor Docker/Compose environment wiring. Thus these are implemented
-runtime-core interfaces, not a ready-to-run server configuration. The
-standalone vendored `qwen-tts` CLI continues to select a backend through
-`GGML_BACKEND` directly.
+`RuntimeConfig::from_environment()` reads `SURA_BACKEND`, and the local
+`sura-server` executable calls `NativeRuntime::initialize()` during startup.
+The service also accepts `--backend cpu|blas`, which overrides the environment
+value. Docker/Compose environment wiring is not implemented. The standalone
+vendored `qwen-tts` CLI continues to select a backend through `GGML_BACKEND`
+directly.
 
 The transport-independent `ProtocolCore` is implemented in
 `include/sura-server/protocol_core.hpp`. Its C++ API and default bounds are
-documented in [protocol-core.md](protocol-core.md). It is not a JSON/WebSocket
-interface and does not yet invoke `NativeRuntime`; no network message format
-or server CLI options should be inferred from this internal component.
+documented in [protocol-core.md](protocol-core.md). It remains an internal
+state component rather than a JSON/WebSocket interface. The local service
+connects it to message parsing, queue management, and `NativeRuntime`; the
+wire contract is documented separately in [websocket-protocol.md](websocket-protocol.md).
+
+The local executable and wire contract are described in
+[websocket-protocol.md](websocket-protocol.md). The protocol supports only
+one configured mono 24 kHz PCM16 persona WAV and neutral profile in this phase;
+model/persona discovery and audio normalization have not been implemented.
 
 The engine initialization ABI v8 and development `qwen-tts` CLI support a
 streaming decoder width cap. Use `--stream-frames 1`, `2`, `4`, or `8` with
 `-o -` to select the cap. This control only changes callback streaming; it
 does not change buffered WAV synthesis. Zero in `qt_init_params` preserves
-the previous eight-frame cap. The server adapter accepts the equivalent
-`stream_frames` argument, but server-owned configuration is not implemented.
+the previous eight-frame cap. The local server executable accepts this as
+`--stream-frames`; no environment-variable alias is implemented.
 
-ABI v8 also adds `cpu_codec_threads`. The `qwen-tts` development CLI exposes
-this as `--codec-threads`; zero in the ABI allocates talker and codec workers
+ABI v8 also adds `cpu_codec_threads`. The `qwen-tts` development CLI and local
+server expose this as `--codec-threads`; zero in the ABI allocates talker and codec workers
 from the process-visible physical CPU budget. Explicit positive counts override
 that allocation and may exceed the budget (the engine logs this condition).
 The codec now loads on a separate backend pair. Its bounded executor can
@@ -138,8 +179,8 @@ overlap decode with later talker work. Streaming callbacks run on that
 executor thread for both single and batched synthesis; callbacks must be
 thread safe, non-reentrant, and return promptly. Real-model checks cover
 overlap timelines, queue backpressure, cancellation, multi-lane retirement,
-and CPU/BLAS performance. The prototype is still not wired to a server
-process. See the [streaming parallelism implementation notes](streaming-parallelism-implementation.md)
+and CPU/BLAS performance. The local WebSocket service invokes the native
+streaming API. See the [streaming parallelism implementation notes](streaming-parallelism-implementation.md)
 and [progress report](streaming-parallelism-progress.md) for verified results
 and remaining acceptance work.
 

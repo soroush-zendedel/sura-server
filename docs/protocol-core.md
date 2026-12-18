@@ -2,8 +2,9 @@
 
 This guide describes the C++ state component added for the protocol-core
 phase. Project requirements and acceptance criteria remain authoritative in
-the [main README](../README.md); the eventual wire format is still open until
-the WebSocket phase selects and implements JSON parsing and audio framing.
+the [main README](../README.md). The component is used by the local WebSocket
+service; its separately documented wire format is in
+[websocket-protocol.md](websocket-protocol.md).
 
 ## Scope
 
@@ -45,9 +46,9 @@ rejected ID.
 | Total text bytes per turn | 1 MiB | Cumulative limit, including text already consumed by the inference adapter. |
 | Turn IDs per connection | 1,024 | Maximum accepted IDs retained to reject reuse. |
 
-These are current core defaults, not yet WebSocket configuration settings. The
-transport phase must decide whether to expose them and how UTF-8 validation,
-JSON framing, and wire-level error serialization work.
+These are current core defaults. The local transport applies these bounds and
+serializes wire-level errors. They are internal implementation limits and are
+not independently configurable through the current CLI.
 
 ## Cancellation and output fencing
 

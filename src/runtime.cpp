@@ -3,6 +3,7 @@
 #include "qwen.h"
 
 #include <cstdlib>
+#include <exception>
 #include <mutex>
 #include <stdexcept>
 #include <utility>
@@ -13,6 +14,27 @@ namespace {
 std::mutex & initialization_mutex() {
     static std::mutex mutex;
     return mutex;
+}
+
+bool should_cancel(void * user_data) {
+    return static_cast<const std::atomic<bool> *>(user_data)->load(std::memory_order_relaxed);
+}
+
+struct AudioCallbackContext {
+    const std::atomic<bool> * cancel;
+    const std::function<bool(const float *, int)> * callback;
+    bool failed = false;
+};
+
+bool forward_audio(const float * samples, int n_samples, void * user_data) {
+    auto * context = static_cast<AudioCallbackContext *>(user_data);
+    if (context->cancel->load(std::memory_order_relaxed)) return false;
+    try {
+        return (*context->callback)(samples, n_samples);
+    } catch (...) {
+        context->failed = true;
+        return false;
+    }
 }
 
 class BackendEnvironment {
@@ -130,6 +152,43 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
 
 bool NativeRuntime::ready() const noexcept {
     return context_ != nullptr;
+}
+
+int NativeRuntime::synthesize_stream(const std::string & text,
+                                     const std::vector<float> & reference_audio_24k,
+                                     const std::atomic<bool> & cancel_requested,
+                                     const std::function<bool(const float *, int)> & on_audio,
+                                     std::string & error) {
+    if (context_ == nullptr) {
+        error = "native runtime is not initialized";
+        return QT_STATUS_INVALID_PARAMS;
+    }
+    if (text.empty() || reference_audio_24k.empty() || !on_audio) {
+        error = "text, reference audio, and audio callback are required";
+        return QT_STATUS_INVALID_PARAMS;
+    }
+
+    qt_tts_params params;
+    qt_tts_default_params(&params);
+    params.text = text.c_str();
+    params.ref_audio_24k = reference_audio_24k.data();
+    params.ref_n_samples = static_cast<int>(reference_audio_24k.size());
+    params.cancel = should_cancel;
+    params.cancel_user_data = const_cast<std::atomic<bool> *>(&cancel_requested);
+    AudioCallbackContext callback_context{&cancel_requested, &on_audio};
+    params.on_chunk = forward_audio;
+    params.on_chunk_user_data = &callback_context;
+
+    qt_audio output{};
+    const auto status = qt_synthesize(context_, &params, &output);
+    qt_audio_free(&output);
+    if (status != QT_STATUS_OK) {
+        const char * native_error = qt_last_error();
+        error = callback_context.failed
+                    ? "audio callback failed"
+                    : (native_error != nullptr && *native_error != '\0' ? native_error : "synthesis failed");
+    }
+    return status;
 }
 
 } // namespace sura_server
