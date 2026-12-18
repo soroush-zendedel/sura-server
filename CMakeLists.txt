@@ -1,3 +1,4 @@
+# Build the CPU-native engine, server executable, and focused protocol checks.
 cmake_minimum_required(VERSION 3.20)
 project(sura_server LANGUAGES C CXX)
 

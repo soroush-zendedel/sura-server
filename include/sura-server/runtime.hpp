@@ -1,5 +1,7 @@
 #pragma once
 
+// Public adapter interface for qwentts model setup, profile conditioning, and audio generation.
+
 #include <string>
 #include <atomic>
 #include <functional>
@@ -15,10 +17,18 @@ enum class Backend {
     blas,
 };
 
+enum class ReferenceConditioning {
+    speaker_only,
+    icl,
+};
+
 struct RuntimeConfig {
     Backend backend = Backend::cpu;
+    ReferenceConditioning reference_conditioning = ReferenceConditioning::speaker_only;
 
-    // Reads SURA_BACKEND. An unset or empty value selects CPU.
+    // Reads SURA_BACKEND. An unset or empty value selects CPU. Reference
+    // conditioning defaults to speaker-only so profile transcripts are not
+    // added to the generation prompt unless ICL is explicitly selected.
     static RuntimeConfig from_environment();
 };
 
@@ -69,6 +79,7 @@ public:
 
 private:
     qt_context * context_ = nullptr;
+    ReferenceConditioning reference_conditioning_ = ReferenceConditioning::speaker_only;
 };
 
 } // namespace sura_server

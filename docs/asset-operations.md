@@ -85,6 +85,21 @@ The existing WAV reader still accepts only mono 24 kHz PCM16 WAV files up to
 discovered directory tree. Keep recordings and transcripts out of source
 archives and images unless explicitly selected.
 
+For local persona assets in another WAV format, retain the original outside
+the active persona root, convert from that retained file into a separate
+temporary destination, verify the result, then move the converted file into
+the catalog. Do not write FFmpeg output through a symlink to the input.
+Example conversion for a mono or multichannel source is:
+
+```sh
+ffmpeg -nostdin -hide_banner -loglevel error -i "$SOURCE_WAV" \
+  -map 0:a:0 -vn -ac 1 -ar 24000 -c:a pcm_s16le "$TEMP_SUPPORTED_WAV"
+```
+
+This changes the sample rate to 24 kHz, downmixes to mono, and writes signed
+16-bit PCM. Keep the matching stem in `reference_texts.json` so the server can
+use the transcript with cached speaker and RVQ conditioning.
+
 ## Conditioning cache
 
 The persistent cache defaults to `cache/conditioning` relative to the process
@@ -116,16 +131,24 @@ and cached.
 
 ## Verification state
 
-The Release `sura-server` target compiled after these changes:
+On 2026-12-18, the Release `sura-server` target compiled and a live local
+WebSocket turn used the Sura `cheerful`, `sadness`, and `excited` profiles.
+The focused client is documented in
+[`tools/README.md`](../tools/README.md#test-ordered-persona-and-emotion-changes).
+The check used the actual `reference_texts.json`; the server log confirmed ICL
+reference codes for each selected emotion, and the client verified ordered
+profile events, continuous frame sequences, and turn completion. It generated
+combined and per-profile WAVs in
+[`outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/`](../outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/).
+The startup pass wrote 26 `.spk`/`.rvq` entries (25 Sura profiles plus the
+default neutral profile), then reused them on the next start. `anxious` is the
+one Sura emotion without a transcript and uses speaker-only conditioning.
 
-```sh
-cmake --build /tmp/sura-server-output-release --target sura-server --parallel 4
-```
-
-Result: `Built target sura-server`. This is a compile check only. A model-backed
-check of persona selection/fallback, transcript-conditioned output, and cache
-miss followed by cache hit remains open. Audio downmixing/resampling also
-remains open; accepted WAVs must currently be mono 24 kHz PCM16.
+Twenty-one unsupported Sura originals were retained in a local quarantine
+outside the active persona root; their replacements are mono 24 kHz PCM16.
+Four Sura profiles already had been converted during the preceding test pass,
+so their prior WAV source versions were unavailable to include in that
+quarantine. Other local recordings remain excluded from source packaging.
 
 Keep user recordings and transcripts outside source archives and container
 images. Store downloaded weights, persona files, and any future conditioning

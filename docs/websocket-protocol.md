@@ -56,8 +56,8 @@ Example `/v1/info` response:
   "endpoints":{"discovery":{"method":"GET","path":"/"},"info":{"method":"GET","path":"/v1/info"},"catalog":{"method":"GET","path":"/v1/catalog"},"models":{"method":"GET","path":"/v1/models"},"liveness":{"method":"GET","path":"/health/live"},"readiness":{"method":"GET","path":"/health/ready"},"cache_status":{"method":"GET","path":"/v1/cache/status"},"cache_refresh":{"method":"POST","path":"/v1/cache/refresh"},"debug_stream":{"transport":"websocket","path":"/v1/debug","subprotocol":"sura.debug.v1"},"synthesis":{"transport":"websocket","path":"/v1/tts","subprotocol":"sura.tts.v1"}},
   "audio":{"sample_rate":24000,"channels":1,"encoding":"s16le","framing":"SURA","framing_version":1},
   "limits":{"max_control_message_bytes":65536,"max_turn_id_bytes":128,"max_text_chunk_bytes":16384,"max_pending_text_bytes":65536,"max_turn_text_bytes":1048576,"max_turns_per_connection":1024,"max_queued_audio_bytes_per_connection":1048576,"websocket_idle_timeout_seconds":300},
-  "turn_options":{"controls":["start","text","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id"],"missing_profile_fallback":"default_persona_neutral"},
-  "capabilities":{"streaming_audio":true,"persona_selection":true,"emotion_profile_selection":true,"cooperative_cancellation":true,"native_operation_interruptible":false,"cache_refresh":true,"live_debug_stream":true},
+  "turn_options":{"controls":["start","text","profile","silence","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id"],"profile_fields":["turn_id","persona_id","emotion_id"],"silence_fields":["turn_id","duration_ms"],"max_silence_duration_ms":60000,"max_pending_ordered_control_bytes":65536,"response_events":["profile_changed","silence_inserted"],"missing_profile_fallback":"default_persona_neutral"},
+  "capabilities":{"streaming_audio":true,"persona_selection":true,"emotion_profile_selection":true,"mid_turn_profile_switching":true,"cooperative_cancellation":true,"native_operation_interruptible":false,"cache_refresh":true,"live_debug_stream":true},
   "runtime":{"backend":"cpu","engine_version":"…","talker_threads":{"mode":"automatic"},"codec_threads":{"mode":"automatic"},"stream_frames":"engine_default"},
   "asset_paths":{"models_search_directory":"/app/models","talker_model_directory":"/app/models","codec_model_directory":"/app/models","personas_directory":"/app/personas","talker_model":"/app/models/talker.gguf","codec_model":"/app/models/codec.gguf"},
   "defaults":{"persona_id":"default","emotion_id":"neutral"},
@@ -190,18 +190,19 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 ```json
 {"type":"start","turn_id":"turn-1","persona_id":"default","emotion_id":"neutral"}
 {"type":"text","turn_id":"turn-1","text":"Hello there."}
+{"type":"profile","turn_id":"turn-1","persona_id":"sura","emotion_id":"excited"}
+{"type":"silence","turn_id":"turn-1","duration_ms":1000}
 {"type":"end","turn_id":"turn-1"}
 {"type":"cancel","turn_id":"turn-1"}
 ```
 
 - `start` requires a nonempty `turn_id`. `persona_id` may be omitted to use the
   configured default. A supplied persona must be present in the discovered
-  catalog. `emotion_id` selects a profile WAV by basename. The selected
-  persona/profile is fixed for the whole turn: every paragraph segment and
-  audio frame uses its speaker/code conditioning and reference transcript. If
-  the known persona has no matching profile, the default persona's `neutral.wav`
-  is used, so that fallback does not satisfy a request for the missing
-  emotion. An unknown persona is an `unknown_persona` error.
+  catalog. `emotion_id` selects a profile WAV by basename. Each segment uses
+  its selected profile's speaker/code conditioning and reference transcript.
+  If the known persona has no matching profile, the default persona's
+  `neutral.wav` is used, so that fallback does not satisfy a request for the
+  missing emotion. An unknown persona is an `unknown_persona` error.
 - A turn ID may be accepted only once per connection. At most 1,024 accepted
   IDs are retained per connection; later starts are rejected to keep ID
   history bounded.
@@ -210,6 +211,30 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 - `text` must contain a nonempty string, at most 16 KiB per message. A turn is
   limited to 1 MiB cumulative text and 64 KiB of not-yet-consumed input. An
   input over the pending bound receives `input_backpressure` and is not added.
+- `profile` requires an active `turn_id` and explicit `persona_id` and
+  `emotion_id`. The pair must exist in the loaded catalog; unknown IDs return
+  `unknown_persona` or `unknown_profile`. Explicit profile changes never use
+  the start-time neutral fallback. Profile controls are ordered with text and
+  bounded to 64 KiB of queued control data per turn; exceeding this bound
+  returns `input_backpressure`.
+- A profile control flushes buffered preceding text using the current profile.
+  If a native segment is already running, it finishes under the profile it
+  started with. The change then takes effect for later text and the server
+  sends `profile_changed` with the effective IDs and `next_audio_sequence`.
+  Audio frames retain the same turn ID and increasing sequence. The event is
+  ordered after old-profile audio and before any new-profile audio. A profile
+  change does not complete the turn.
+- `silence` requires an integer `duration_ms` from 1 through the advertised
+  `max_silence_duration_ms` (currently 60,000). It is ordered with text and
+  profile controls. On reaching it, the server synthesizes preceding buffered
+  text with the current profile, then appends zero-valued mono PCM16 audio at
+  24 kHz for that duration. Silence uses ordinary binary audio frames, the
+  same turn ID, and continuous sequence numbers. `silence_inserted` follows
+  all frames for the pause and reports `duration_ms`,
+  `first_audio_sequence`, and `next_audio_sequence`; following text continues
+  in the same turn. Silence does not end the turn. Ordered controls share a
+  64 KiB pending-input limit, and the normal audio queue/backpressure rules
+  apply.
 - `end` closes text input. The service synthesizes complete paragraphs when it
   sees a blank line (`\n\n`); any remaining text is synthesized at `end`.
   Without paragraph boundaries, synthesis begins after `end`.
@@ -241,6 +266,31 @@ sequence order, and `turn_complete` follows the last queued chunk. The server
 converts native float PCM to PCM16 with clipping. The client should discard
 buffered chunks when it cancels a turn.
 
+## Focused silence-control verification
+
+Built the Release CPU server and ran the configurable client with Sura's
+`cheerful` and `sadness` profiles, a 1,000 ms silence after each segment, and
+the required local reference transcripts. The client verified both silence
+payloads contained exactly 48,000 zero bytes, the reported sequence ranges
+were present, the full turn sequence was contiguous, and `turn_complete` was
+received. It produced `combined.wav`, per-profile WAVs, separate silence WAVs,
+and `result.json` under
+`outputs/silence-test-2026-12-18-final/` (local generated output, not source).
+
+Reproduce from the project directory with:
+
+```sh
+python3 tools/websocket-profile-switch-test.py \
+  --start-server --server-binary /tmp/sura-server-output-release/sura-server \
+  --models-dir ../models --personas-dir personas --cache-dir cache/conditioning \
+  --backend cpu --threads 3 --codec-threads 3 --stream-frames 4 \
+  --persona sura --require-reference-texts \
+  --segment 'cheerful=This is a short test before a pause.' \
+  --segment 'sadness=This is the next line after silence.' \
+  --silence-after-ms 1000 \
+  --output-dir outputs/silence-test-2026-12-18-final
+```
+
 ## Current asset and readiness limits
 
 The WAV reader accepts only RIFF PCM16, mono, 24 kHz files up to 20 MiB. It does
@@ -254,6 +304,10 @@ codec conditioning is cached under `--cache-dir`; entries are keyed by decoded
 reference audio, model file signatures, engine revision, and cache format.
 Invalid entries are regenerated. Cache write failure does not fail synthesis.
 Transcript contents and conditioning data are not logged.
+When a transcript is present, synthesis passes the profile's speaker embedding,
+cached reference codes, and transcript to the native ICL path. Without a
+transcript, the adapter uses speaker-only cloning because the native API
+requires a transcript whenever RVQ reference codes are supplied.
 
 ## Focused smoke check
 

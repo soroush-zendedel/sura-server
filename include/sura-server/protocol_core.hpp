@@ -1,5 +1,7 @@
 #pragma once
 
+// Public transport-independent state types for bounded turns and shared inference admission.
+
 #include <cstddef>
 #include <cstdint>
 #include <deque>

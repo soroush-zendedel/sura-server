@@ -1,3 +1,4 @@
+// Implements transport-independent turn validation, bounded queues, and inference admission.
 #include "sura-server/protocol_core.hpp"
 
 #include <stdexcept>

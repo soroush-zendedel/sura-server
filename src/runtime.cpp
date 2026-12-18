@@ -1,3 +1,4 @@
+// Adapts the pinned qwentts C API for server initialization, voice conditioning, and streamed synthesis.
 #include "sura-server/runtime.hpp"
 
 #include "qwen.h"
@@ -98,12 +99,14 @@ NativeRuntime::~NativeRuntime() {
 }
 
 NativeRuntime::NativeRuntime(NativeRuntime && other) noexcept
-    : context_(std::exchange(other.context_, nullptr)) {}
+    : context_(std::exchange(other.context_, nullptr)),
+      reference_conditioning_(other.reference_conditioning_) {}
 
 NativeRuntime & NativeRuntime::operator=(NativeRuntime && other) noexcept {
     if (this != &other) {
         qt_free(context_);
         context_ = std::exchange(other.context_, nullptr);
+        reference_conditioning_ = other.reference_conditioning_;
     }
     return *this;
 }
@@ -148,6 +151,7 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
                                      ? error
                                      : "qwentts.cpp initialization failed");
     }
+    reference_conditioning_ = config.reference_conditioning;
 }
 
 bool NativeRuntime::ready() const noexcept {
@@ -199,8 +203,7 @@ int NativeRuntime::synthesize_stream(const std::string & text,
         error = "native runtime is not initialized";
         return QT_STATUS_INVALID_PARAMS;
     }
-    if (text.empty() || conditioning.speaker_embedding.empty() ||
-        conditioning.codes.empty() || !on_audio) {
+    if (text.empty() || conditioning.speaker_embedding.empty() || !on_audio) {
         error = "text, voice conditioning, and audio callback are required";
         return QT_STATUS_INVALID_PARAMS;
     }
@@ -210,9 +213,15 @@ int NativeRuntime::synthesize_stream(const std::string & text,
     params.text = text.c_str();
     params.ref_spk_emb = conditioning.speaker_embedding.data();
     params.ref_spk_dim = static_cast<int>(conditioning.speaker_embedding.size());
-    params.ref_codes = conditioning.codes.data();
-    params.ref_T = conditioning.frames;
-    params.ref_text = reference_transcript.empty() ? nullptr : reference_transcript.c_str();
+    // Speaker-only mode deliberately avoids adding profile transcript words
+    // to the prompt. ICL mode uses the matched RVQ codes and transcript.
+    const bool use_icl = reference_conditioning_ == ReferenceConditioning::icl &&
+                         !reference_transcript.empty() && !conditioning.codes.empty();
+    if (use_icl) {
+        params.ref_codes = conditioning.codes.data();
+        params.ref_T = conditioning.frames;
+    }
+    params.ref_text = use_icl ? reference_transcript.c_str() : nullptr;
     params.cancel = should_cancel;
     params.cancel_user_data = const_cast<std::atomic<bool> *>(&cancel_requested);
     AudioCallbackContext callback_context{&cancel_requested, &on_audio};

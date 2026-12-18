@@ -49,6 +49,13 @@ count. Dynamic responses set `Cache-Control: no-store`.
 it streams active-turn text and generation metrics only while a monitor is
 connected. Text is not persisted, and this unauthenticated endpoint should stay
 on loopback or a trusted private network.
+
+The synthesis WebSocket supports an ordered `silence` control with
+`turn_id` and integer `duration_ms` (1–60,000). It flushes earlier buffered
+text, inserts zero-valued 24 kHz mono PCM16 audio into the same turn, and
+continues with later text. `/v1/info` advertises its limit and the
+`silence_inserted` boundary event. See the [WebSocket protocol guide](websocket-protocol.md)
+for message ordering and frame details.
 `GET /v1/cache/status` reports the latest conditioning refresh job.
 An empty `POST /v1/cache/refresh` rescans personas and regenerates conditioning
 for all profiles. It returns `202` with a job ID; poll the status endpoint.
@@ -75,6 +82,7 @@ command line is:
 | `--host ADDRESS` | No | `127.0.0.1` | Listener bind address. Binding `0.0.0.0` must be limited to a trusted private network. |
 | `--port PORT` | No | `1129` | TCP port in `1..65535`. |
 | `--backend cpu\|blas` | No | `SURA_BACKEND` or `cpu` | Backend for the native runtime. |
+| `--reference-conditioning speaker-only\|icl` | No | `speaker-only` | `speaker-only` sends the profile speaker embedding without its transcript or RVQ codes. `icl` sends both codes and matching transcript when available. `/v1/info` reports the active mode. |
 | `--threads N` | No | Automatic | Explicit talker worker count; `0` keeps automatic selection. |
 | `--codec-threads N` | No | Automatic | Explicit codec worker count; `0` keeps automatic selection. |
 | `--stream-frames N` | No | Engine default (`8`) | Streaming chunk cap: `1`, `2`, `4`, or `8`. |
@@ -228,11 +236,19 @@ connects it to message parsing, queue management, and `NativeRuntime`; the
 wire contract is documented separately in [websocket-protocol.md](websocket-protocol.md).
 
 The local executable and wire contract are described in
-[websocket-protocol.md](websocket-protocol.md). The protocol supports only
+[websocket-protocol.md](websocket-protocol.md). WebSocket v1 supports ordered
+mid-turn persona/emotion changes through a `profile` control. It flushes prior
+buffered text with the old profile and switches at the next segment boundary;
+unavailable profile pairs are rejected.
 Persona profiles are discovered from `--personas-dir` and validated against
 its `catalog.json`; per-persona `reference_texts.json` manifests and optional
 sibling `.txt` transcripts are supported. The WAV reader still accepts only mono 24 kHz PCM16
-files and does not downmix or resample.
+files and does not downmix or resample. The default `speaker-only` mode uses
+the cached speaker embedding and omits the profile transcript and RVQ codes
+from generation. Explicit `icl` mode passes cached RVQ codes with their
+matching transcript when available. Client tools that check transcripts must
+also verify `/v1/info.runtime.reference_conditioning`; older servers do not
+report the setting and must not be treated as speaker-only.
 
 The engine initialization ABI v8 and development `qwen-tts` CLI support a
 streaming decoder width cap. Use `--stream-frames 1`, `2`, `4`, or `8` with

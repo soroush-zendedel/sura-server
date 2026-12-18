@@ -49,6 +49,142 @@ It also runs against a service that is listening but not ready because model
 or persona assets could not be loaded. See
 [`docs/websocket-protocol.md`](../docs/websocket-protocol.md) for wire details.
 
+## Test ordered persona and emotion changes
+
+`websocket-profile-switch-test.py` behaves as a client: it reads the live
+catalog and server info, opens one WebSocket turn, sends each text segment,
+changes persona emotion between segments, and validates `profile_changed`
+sequence boundaries and complete PCM audio. It saves one WAV per segment, a
+combined WAV, and JSON metadata. The server loads matching profile transcripts
+from `reference_texts.json` or a sibling `.txt`; this script can require local
+transcripts for every selected profile.
+
+Run against an already-running CPU server:
+
+```sh
+python3 tools/websocket-profile-switch-test.py \
+  --backend cpu --persona sura --require-reference-texts \
+  --segment 'cheerful=This text will use the cheerful reference voice.' \
+  --segment 'sadness=This next text switches to the sad reference voice.' \
+  --segment 'excited=This final text switches to the excited reference voice.' \
+  --output-dir outputs/profile-switching/manual-cpu
+```
+
+The first segment selects the initial emotion. Before each later segment, the
+client sends a `profile` control and waits for its sequence boundary event.
+`--backend` checks the backend reported by `/v1/info`; it is not a request
+field in the WebSocket protocol.
+
+For dialogue across personas, use `--voice-segment PERSONA/EMOTION=TEXT`
+instead of `--segment`. The client checks each persona/profile against the
+catalog and accepts either a `reference_texts.json` entry or a sibling `.txt`
+transcript:
+
+```sh
+python3 tools/websocket-profile-switch-test.py \
+  --backend cpu --require-reference-texts \
+  --voice-segment 'default/neutral=The male default voice speaks here.' \
+  --voice-segment 'sura/curious=Sura replies with her curious profile.' \
+  --silence-after-ms 650 \
+  --output-dir outputs/profile-switching/two-personas
+```
+
+The script can launch the server itself, which lets a test select the server
+backend and thread settings:
+
+```sh
+python3 tools/websocket-profile-switch-test.py \
+  --start-server --server-binary build/sura-server --backend cpu \
+  --threads 3 --codec-threads 3 --stream-frames 4 \
+  --persona sura --require-reference-texts \
+  --segment 'cheerful=This text will use the cheerful reference voice.' \
+  --segment 'sadness=This next text switches to the sad reference voice.' \
+  --segment 'excited=This final text switches to the excited reference voice.'
+```
+
+Select `--backend blas` only with a server binary built with BLAS support. If
+the script launches the server, it writes its log beside the WAVs and stops
+the server after the check. Without `--start-server`, the existing server is
+left running.
+
+Insert and validate a one-second silence interval after each segment with
+`--silence-after-ms`. Repeat it once to apply the same duration to every
+segment, or provide one value per segment. Silence WAVs are saved separately
+and are also present in the combined and segment WAVs:
+
+```sh
+python3 tools/websocket-profile-switch-test.py \
+  --backend cpu --persona sura --require-reference-texts \
+  --segment 'cheerful=Hello, then pause.' \
+  --segment 'sadness=Continue after the pause.' \
+  --silence-after-ms 1000 \
+  --output-dir outputs/profile-switching/silence-cpu
+```
+
+## Generate a one-minute Sura story sample
+
+`sura-one-minute-conversation.py` runs a short story through one Sura turn.
+It starts with Sura's `neutral` profile, then switches to `curious`, `nervous`,
+`relieved`, and `cheerful` as the story changes, inserting a pause after each
+beat. It uses the configurable client above to validate ordering and write a
+combined WAV, per-emotion WAVs, separate silence WAVs, and JSON metadata.
+
+Connect it to an already-running CPU server:
+
+```sh
+python3 tools/sura-one-minute-conversation.py \
+  --backend cpu --output-dir outputs/sura-one-minute-conversation
+```
+
+To launch a server for the run, add `--server-binary build/sura-server`.
+The optional `--models-dir`, `--personas-dir`, `--cache-dir`, `--threads`,
+`--codec-threads`, and `--stream-frames` flags configure that launched server.
+Use `--pause-ms` to change the silence inserted at each story beat.
+
+Recorded local CPU run: the sample completed with five ordered profiles,
+five 900 ms zero-PCM pauses, continuous audio sequences, and `turn_complete`.
+The resulting combined WAV is 55.06 seconds; the complete output set is in
+`outputs/sura-one-minute-conversation/`. The selected profiles all had
+transcripts in Sura's `reference_texts.json`.
+
+## Generate a default-and-Sura conversation
+
+`default-sura-conversation.py` creates a back-and-forth story. The default male
+persona uses its only profile, `neutral`; Sura answers with `curious`,
+`nervous`, `relieved`, and `cheerful`. Both speakers share one turn, with a
+profile control between every line and a short silence after each line.
+
+Run against an existing CPU server:
+
+```sh
+python3 tools/default-sura-conversation.py \
+  --backend cpu --output-dir outputs/default-sura-conversation
+```
+
+Add `--server-binary build/sura-server` to launch a server for the run. The
+default voice uses `personas/default/neutral.txt`; Sura's emotion references
+are checked against `personas/sura/reference_texts.json`. The output contains
+a combined WAV, one WAV per dialogue line, separate silence WAVs, metadata,
+and the server log when this script launches the service.
+`--reference-conditioning` defaults to `speaker-only`; choose `icl` to include
+each profile's matched transcript and cached RVQ codes in generation. The
+client verifies the active mode reported by `/v1/info` before starting.
+
+For an OpenBLAS ICL comparison, use a BLAS-enabled server binary:
+
+```sh
+python3 tools/default-sura-conversation.py \
+  --backend blas --reference-conditioning icl \
+  --server-binary build-openblas/sura-server \
+  --output-dir outputs/default-sura-conversation-openblas-icl
+```
+
+Recorded local CPU run: the sample completed at 63.84 seconds with seven
+ordered speaker/profile switches, eight 650 ms zero-PCM pauses, continuous
+audio sequences, and `turn_complete`. The default persona's sibling transcript
+and all four selected Sura transcripts were found. WAVs and metadata are in
+`outputs/default-sura-conversation/`.
+
 With valid model and persona assets loaded, run the native WebSocket acceptance
 checks:
 

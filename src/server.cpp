@@ -1,3 +1,4 @@
+// Implements the local HTTP/WebSocket service, persona discovery/cache, and ordered synthesis turns.
 #include "sura-server/protocol_core.hpp"
 #include "sura-server/runtime.hpp"
 #include "sha256.hpp"
@@ -50,6 +51,9 @@ constexpr std::size_t kDefaultMaxQueuedAudioBytes = 1024 * 1024;
 constexpr std::size_t kMaxQueuedControlBytes = 64 * 1024;
 constexpr std::size_t kMaxDebugTurnTextBytes = 1024 * 1024;
 constexpr std::size_t kMaxDebugTextDeltaBytes = 4096;
+constexpr std::size_t kMaxPendingOrderedControlBytes = 64 * 1024;
+constexpr std::uint32_t kMaxSilenceDurationMs = 60'000;
+constexpr int kSilenceChunkSamples = 2400; // 100 ms at 24 kHz mono.
 constexpr int kSocketSendBufferBytes = 16 * 1024;
 constexpr char kSubprotocol[] = "sura.tts.v1";
 constexpr char kDebugSubprotocol[] = "sura.debug.v1";
@@ -124,6 +128,7 @@ struct SharedServer {
     std::string startup_error;
     bool ready = false;
     std::string backend = "cpu";
+    std::string reference_conditioning = "speaker_only";
     int talker_threads = 0;
     int codec_threads = 0;
     int stream_frames = 0;
@@ -201,6 +206,19 @@ void debug_set_phase(SharedServer & server, const std::string & turn_id, const s
         server.debug_turn.phase = phase;
         if (phase != "generating_audio") server.debug_turn.current_segment.clear();
     }
+}
+
+void debug_change_profile(SharedServer & server, const std::string & turn_id,
+                          const std::string & persona_id, const std::string & emotion_id) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    if (state.turn_id != turn_id) return;
+    state.persona_id = persona_id;
+    state.emotion_id = emotion_id;
+    state.effective_persona_id = persona_id;
+    state.effective_emotion_id = emotion_id;
+    state.phase = "waiting_for_text";
+    state.current_segment.clear();
 }
 
 void debug_set_segment(SharedServer & server, const std::string & turn_id, const std::string & segment) {
@@ -343,14 +361,20 @@ json::object info_document(const SharedServer & server) {
                         {"max_turns_per_connection", server.limits.max_turns_per_session},
                         {"max_queued_audio_bytes_per_connection", server.max_queued_audio_bytes},
                         {"websocket_idle_timeout_seconds", server.websocket_idle_timeout_seconds}};
-    json::object turn_options{{"controls", json::array{"start", "text", "end", "cancel"}},
+    json::object turn_options{{"controls", json::array{"start", "text", "profile", "silence", "end", "cancel"}},
                               {"start_fields", json::array{"turn_id", "persona_id", "emotion_id"}},
+                              {"profile_fields", json::array{"turn_id", "persona_id", "emotion_id"}},
+                              {"silence_fields", json::array{"turn_id", "duration_ms"}},
+                              {"max_silence_duration_ms", kMaxSilenceDurationMs},
+                              {"max_pending_ordered_control_bytes", kMaxPendingOrderedControlBytes},
+                              {"response_events", json::array{"profile_changed", "silence_inserted"}},
                               {"missing_profile_fallback", "default_persona_neutral"}};
     json::object capabilities{{"streaming_audio", true}, {"persona_selection", true},
                               {"emotion_profile_selection", true}, {"cooperative_cancellation", true},
                               {"native_operation_interruptible", false}, {"cache_refresh", true},
-                              {"live_debug_stream", true}};
+                              {"live_debug_stream", true}, {"mid_turn_profile_switching", true}};
     json::object runtime{{"backend", server.backend}, {"engine_version", server.runtime.version()},
+                         {"reference_conditioning", server.reference_conditioning},
                          {"talker_threads", thread_setting(server.talker_threads)},
                          {"codec_threads", thread_setting(server.codec_threads)},
                          {"stream_frames", server.stream_frames == 0
@@ -413,13 +437,23 @@ json::object models_document(const SharedServer & server) {
 }
 
 struct TurnWork {
+    struct Input {
+        enum class Kind { text, profile, silence } kind = Kind::text;
+        std::string text;
+        std::shared_ptr<const SharedServer::VoiceProfile> voice;
+        std::string persona_id;
+        std::string emotion_id;
+        std::uint32_t duration_ms = 0;
+        std::size_t control_bytes = 0;
+    };
     explicit TurnWork(std::string value) : id(std::move(value)) {}
     std::string id;
     std::shared_ptr<const SharedServer::VoiceProfile> voice;
     std::mutex mutex;
     std::condition_variable cv;
-    std::deque<std::string> input;
+    std::deque<Input> input;
     std::size_t input_bytes = 0;
+    std::size_t input_control_bytes = 0;
     bool input_ended = false;
     std::atomic<bool> cancel{false};
     std::atomic<bool> output_backpressure{false};
@@ -1151,7 +1185,111 @@ private:
             debug_set_phase(*server_, id, "receiving_text");
             auto accepted = core_.take_text(id);
             task->input_bytes += accepted->size();
-            task->input.push_back(std::move(*accepted));
+            TurnWork::Input input;
+            input.kind = TurnWork::Input::Kind::text;
+            input.text = std::move(*accepted);
+            task->input.push_back(std::move(input));
+            task->cv.notify_one();
+            return;
+        }
+        if (type == "profile") {
+            const auto persona_it = object.find("persona_id");
+            const auto emotion_it = object.find("emotion_id");
+            if (persona_it == object.end() || !persona_it->value().is_string() ||
+                emotion_it == object.end() || !emotion_it->value().is_string()) {
+                enqueue_json(error_event("invalid_message",
+                    "profile requires string persona_id and emotion_id fields", id));
+                return;
+            }
+            const auto & persona_json = persona_it->value().as_string();
+            const auto & emotion_json = emotion_it->value().as_string();
+            const std::string persona_id(persona_json.data(), persona_json.size());
+            const std::string emotion_id(emotion_json.data(), emotion_json.size());
+            std::shared_ptr<SharedServer::VoiceProfile> selected_profile;
+            bool unknown_persona = false;
+            bool unknown_profile = false;
+            {
+                std::lock_guard<std::mutex> lock(server_->assets_mutex);
+                const auto persona = server_->personas.find(persona_id);
+                unknown_persona = persona == server_->personas.end();
+                unknown_profile = server_->emotion_catalog.find(emotion_id) == server_->emotion_catalog.end();
+                if (!unknown_persona && !unknown_profile) {
+                    const auto profile = persona->second.find(emotion_id);
+                    if (profile == persona->second.end()) unknown_profile = true;
+                    else selected_profile = profile->second;
+                }
+            }
+            if (unknown_persona) {
+                enqueue_json(error_event("unknown_persona", "requested persona is not configured", id));
+                return;
+            }
+            if (unknown_profile || !selected_profile) {
+                enqueue_json(error_event("unknown_profile", "requested profile is unavailable for that persona", id));
+                return;
+            }
+            const std::size_t control_bytes = persona_id.size() + emotion_id.size() + 32;
+            auto task = current_;
+            std::lock_guard<std::mutex> lock(task->mutex);
+            if (task->cancel.load(std::memory_order_relaxed) || task->input_ended) {
+                enqueue_json(error_event("turn_closed", "profile cannot change after turn input has closed", id));
+                return;
+            }
+            if (control_bytes > kMaxPendingOrderedControlBytes ||
+                task->input_control_bytes > kMaxPendingOrderedControlBytes - control_bytes) {
+                enqueue_json(error_event("input_backpressure", "pending ordered control limit exceeded", id));
+                return;
+            }
+            TurnWork::Input input;
+            input.kind = TurnWork::Input::Kind::profile;
+            input.voice = std::move(selected_profile);
+            input.persona_id = persona_id;
+            input.emotion_id = emotion_id;
+            input.control_bytes = control_bytes;
+            task->input_control_bytes += control_bytes;
+            task->input.push_back(std::move(input));
+            task->cv.notify_one();
+            return;
+        }
+        if (type == "silence") {
+            const auto duration_it = object.find("duration_ms");
+            if (duration_it == object.end() ||
+                (!duration_it->value().is_int64() && !duration_it->value().is_uint64())) {
+                enqueue_json(error_event("invalid_message",
+                    "silence requires an integer duration_ms field", id));
+                return;
+            }
+            std::uint64_t duration_ms = 0;
+            if (duration_it->value().is_int64()) {
+                const auto signed_duration = duration_it->value().as_int64();
+                if (signed_duration <= 0) {
+                    enqueue_json(error_event("invalid", "duration_ms must be positive", id));
+                    return;
+                }
+                duration_ms = static_cast<std::uint64_t>(signed_duration);
+            } else {
+                duration_ms = duration_it->value().as_uint64();
+            }
+            if (duration_ms > kMaxSilenceDurationMs) {
+                enqueue_json(error_event("limit_exceeded", "duration_ms exceeds the silence limit", id));
+                return;
+            }
+            constexpr std::size_t control_bytes = 48;
+            auto task = current_;
+            std::lock_guard<std::mutex> lock(task->mutex);
+            if (task->cancel.load(std::memory_order_relaxed) || task->input_ended) {
+                enqueue_json(error_event("turn_closed", "silence cannot be inserted after turn input has closed", id));
+                return;
+            }
+            if (task->input_control_bytes > kMaxPendingOrderedControlBytes - control_bytes) {
+                enqueue_json(error_event("input_backpressure", "pending ordered control limit exceeded", id));
+                return;
+            }
+            TurnWork::Input input;
+            input.kind = TurnWork::Input::Kind::silence;
+            input.duration_ms = static_cast<std::uint32_t>(duration_ms);
+            input.control_bytes = control_bytes;
+            task->input_control_bytes += control_bytes;
+            task->input.push_back(std::move(input));
             task->cv.notify_one();
             return;
         }
@@ -1160,9 +1298,10 @@ private:
             if (result != CoreStatus::accepted) enqueue_json(error_event(to_string(result), "input could not be ended", id));
             else {
                 debug_set_phase(*server_, id, "input_ended");
-                std::lock_guard<std::mutex> lock(current_->mutex);
-                current_->input_ended = true;
-                current_->cv.notify_one();
+                auto task = current_;
+                std::lock_guard<std::mutex> lock(task->mutex);
+                task->input_ended = true;
+                task->cv.notify_one();
             }
             return;
         }
@@ -1179,13 +1318,14 @@ private:
                 std::lock_guard<std::mutex> lock(task->mutex);
                 task->input.clear();
                 task->input_bytes = 0;
+                task->input_control_bytes = 0;
                 task->cv.notify_one();
             }
             cancel_waiting_ = true;
             maybe_finish_cancel();
             return;
         }
-        enqueue_json(error_event("unknown_type", "supported types are start, text, end, cancel", id));
+        enqueue_json(error_event("unknown_type", "supported types are start, text, profile, silence, end, cancel", id));
     }
 
     void launch_worker(const std::shared_ptr<TurnWork> & task) {
@@ -1201,43 +1341,69 @@ private:
         std::uint32_t sequence = 0;
         std::string failure;
         int status = 0;
+        auto emit_audio = [self = shared_from_this(), task, &sequence]
+                          (const float * samples, int count) {
+            if (task->cancel.load(std::memory_order_relaxed)) return false;
+            debug_add_audio(*self->server_, task->id, count);
+            const auto pcm_bytes = static_cast<std::size_t>(std::max(count, 0)) * 2;
+            const auto queued_bytes = 11 + task->id.size() + pcm_bytes;
+            if (!self->reserve_audio(queued_bytes)) {
+                task->output_backpressure.store(true, std::memory_order_relaxed);
+                return false;
+            }
+            try {
+                auto frame = self->make_audio_frame(task->id, sequence++, samples, count);
+                frame.audio_bytes = queued_bytes;
+                net::post(self->strand_, [self, task, frame = std::move(frame)]() mutable {
+                    if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) {
+                        self->release_audio(frame.audio_bytes);
+                        return;
+                    }
+                    self->outgoing_.push_back(std::move(frame));
+                    self->write();
+                });
+            } catch (...) {
+                self->release_audio(queued_bytes);
+                throw;
+            }
+            return true;
+        };
         auto synthesize = [&](const std::string & segment) {
             if (segment.empty() || task->cancel.load(std::memory_order_relaxed)) return true;
-                debug_set_segment(*server_, task->id, segment);
-                status = server_->runtime.synthesize_stream(segment, task->voice->conditioning,
-                task->voice->transcript, task->cancel,
-                [self = shared_from_this(), task, &sequence](const float * samples, int count) {
-                    if (task->cancel.load(std::memory_order_relaxed)) return false;
-                    debug_add_audio(*self->server_, task->id, count);
-                    const auto pcm_bytes = static_cast<std::size_t>(std::max(count, 0)) * 2;
-                    const auto queued_bytes = 11 + task->id.size() + pcm_bytes;
-                    if (!self->reserve_audio(queued_bytes)) {
-                        task->output_backpressure.store(true, std::memory_order_relaxed);
-                        return false;
-                    }
-                    try {
-                        auto frame = self->make_audio_frame(task->id, sequence++, samples, count);
-                        frame.audio_bytes = queued_bytes;
-                        net::post(self->strand_, [self, task, frame = std::move(frame)]() mutable {
-                            if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) {
-                                self->release_audio(frame.audio_bytes);
-                                return;
-                            }
-                            self->outgoing_.push_back(std::move(frame));
-                            self->write();
-                        });
-                    } catch (...) {
-                        self->release_audio(queued_bytes);
-                        throw;
-                    }
-                    return true;
-                }, failure);
+            debug_set_segment(*server_, task->id, segment);
+            status = server_->runtime.synthesize_stream(segment, task->voice->conditioning,
+                task->voice->transcript, task->cancel, emit_audio, failure);
             debug_set_phase(*server_, task->id, status == 0 ? "waiting_for_text" : "failed");
             return status == 0;
         };
+        auto insert_silence = [&](std::uint32_t duration_ms) {
+            const auto first_audio_sequence = sequence;
+            std::vector<float> silence(static_cast<std::size_t>(kSilenceChunkSamples), 0.0f);
+            std::uint32_t remaining_samples = duration_ms * 24;
+            debug_set_phase(*server_, task->id, "inserting_silence");
+            while (remaining_samples != 0) {
+                if (task->cancel.load(std::memory_order_relaxed)) return false;
+                const int count = static_cast<int>(std::min<std::uint32_t>(
+                    remaining_samples, static_cast<std::uint32_t>(silence.size())));
+                if (!emit_audio(silence.data(), count)) return false;
+                remaining_samples -= static_cast<std::uint32_t>(count);
+            }
+            debug_set_phase(*server_, task->id, "waiting_for_text");
+            auto self = shared_from_this();
+            const auto next_audio_sequence = sequence;
+            net::post(strand_, [self, task, first_audio_sequence, next_audio_sequence, duration_ms] {
+                if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) return;
+                self->enqueue_json(json::object{{"type", "silence_inserted"},
+                    {"turn_id", task->id}, {"duration_ms", duration_ms},
+                    {"first_audio_sequence", first_audio_sequence},
+                    {"next_audio_sequence", next_audio_sequence}});
+            });
+            return true;
+        };
 
         for (;;) {
-            std::string next;
+            TurnWork::Input input;
+            bool has_input = false;
             bool ended = false;
             {
                 std::unique_lock<std::mutex> lock(task->mutex);
@@ -1245,15 +1411,42 @@ private:
                                                  !task->input.empty() || task->input_ended; });
                 if (task->cancel.load(std::memory_order_relaxed)) break;
                 if (!task->input.empty()) {
-                    next = std::move(task->input.front());
+                    input = std::move(task->input.front());
                     task->input.pop_front();
-                    task->input_bytes -= next.size();
+                    has_input = true;
+                    if (input.kind == TurnWork::Input::Kind::text)
+                        task->input_bytes -= input.text.size();
+                    else
+                        task->input_control_bytes -= input.control_bytes;
                 } else {
                     ended = task->input_ended;
                 }
             }
-            pending += next;
-            if (!next.empty()) debug_set_phase(*server_, task->id, "buffering_text");
+            if (has_input && input.kind == TurnWork::Input::Kind::profile) {
+                if (!synthesize(pending)) break;
+                pending.clear();
+                if (task->cancel.load(std::memory_order_relaxed)) break;
+                task->voice = input.voice;
+                debug_change_profile(*server_, task->id, input.persona_id, input.emotion_id);
+                auto self = shared_from_this();
+                const auto next_audio_sequence = sequence;
+                net::post(strand_, [self, task, input = std::move(input), next_audio_sequence]() mutable {
+                    if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) return;
+                    self->enqueue_json(json::object{{"type", "profile_changed"},
+                        {"turn_id", task->id}, {"persona_id", input.persona_id},
+                        {"emotion_id", input.emotion_id}, {"next_audio_sequence", next_audio_sequence}});
+                });
+                continue;
+            }
+            if (has_input && input.kind == TurnWork::Input::Kind::silence) {
+                if (!synthesize(pending)) break;
+                pending.clear();
+                if (task->cancel.load(std::memory_order_relaxed)) break;
+                if (!insert_silence(input.duration_ms)) break;
+                continue;
+            }
+            if (has_input) pending += input.text;
+            if (has_input && !input.text.empty()) debug_set_phase(*server_, task->id, "buffering_text");
             for (;;) {
                 const auto lf_delimiter = pending.find("\n\n");
                 const auto crlf_delimiter = pending.find("\r\n\r\n");
@@ -1513,6 +1706,7 @@ void print_help() {
               << "  --host ADDRESS        bind address (default: 127.0.0.1)\n"
               << "  --port PORT           WebSocket port (default: 1129)\n"
               << "  --backend cpu|blas    inference backend (default: SURA_BACKEND or cpu)\n"
+              << "  --reference-conditioning speaker-only|icl (default: speaker-only)\n"
               << "  --threads N           talker worker override (default: automatic)\n"
               << "  --codec-threads N     codec worker override (default: automatic)\n"
               << "  --stream-frames N     streaming width 1, 2, 4, or 8 (default: 8)\n"
@@ -1583,6 +1777,12 @@ sura_server::ServerConfig parse_args(int argc, char ** argv) {
             if (value == "cpu") config.runtime.backend = sura_server::Backend::cpu;
             else if (value == "blas") config.runtime.backend = sura_server::Backend::blas;
             else throw std::runtime_error("--backend must be cpu or blas");
+        } else if (option == "--reference-conditioning") {
+            if (value == "speaker-only")
+                config.runtime.reference_conditioning = sura_server::ReferenceConditioning::speaker_only;
+            else if (value == "icl")
+                config.runtime.reference_conditioning = sura_server::ReferenceConditioning::icl;
+            else throw std::runtime_error("--reference-conditioning must be speaker-only or icl");
         } else throw std::runtime_error("unknown option: " + option);
     }
     if (config.talker.empty() != config.codec.empty())
@@ -1602,6 +1802,8 @@ int main(int argc, char ** argv) {
         server->max_queued_audio_bytes = config.max_queued_audio_bytes;
         server->websocket_idle_timeout_seconds = config.websocket_idle_timeout_seconds;
         server->backend = config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu";
+        server->reference_conditioning = config.runtime.reference_conditioning ==
+            sura_server::ReferenceConditioning::icl ? "icl" : "speaker_only";
         server->talker_threads = config.cpu_threads;
         server->codec_threads = config.codec_threads;
         server->stream_frames = config.stream_frames;
@@ -1675,7 +1877,8 @@ int main(int argc, char ** argv) {
         std::cerr << "sura-server " << (server->ready ? "ready" : "not_ready")
                   << " protocol=1 listen=" << address.to_string() << ':' << config.port
                   << " websocket=/v1/tts catalog=/v1/catalog backend="
-                  << (config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu") << '\n';
+                  << (config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu")
+                  << " reference_conditioning=" << server->reference_conditioning << '\n';
 
         while (!sura_server::stop_requested) {
             beast::error_code ec;

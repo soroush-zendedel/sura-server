@@ -1,5 +1,7 @@
 #pragma once
 
+// Declares the small internal SHA-256 helper used to identify conditioning cache inputs.
+
 #include <array>
 #include <cstddef>
 #include <cstdint>

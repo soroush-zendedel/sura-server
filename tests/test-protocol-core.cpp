@@ -1,3 +1,4 @@
+// Focused executable checks for protocol-core bounds, turn lifecycle, and admission behavior.
 #include "sura-server/protocol_core.hpp"
 
 #include <cassert>

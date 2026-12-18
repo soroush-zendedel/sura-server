@@ -26,6 +26,9 @@ sura-server/
     qwentts.cpp/        # Vendored upstream source snapshot
 ```
 
+Each project-owned source directory has a short README describing its role;
+the [documentation map](docs/README.md) organizes the detailed guides by task.
+
 The upstream engine source is vendored separately under `third_party/` at
 revision `b91bca43f9adc5df839161ce4c88b0f6743b27ff`. Its Git metadata is
 removed to keep the project checkout small; preserve the revision and license
@@ -69,6 +72,8 @@ criteria. It is the single source of truth for `sura-server`. Root
 
 For a beginner-friendly explanation of CMake, native dependencies, linking,
 and the intended Docker build, see [`docs/build-and-packaging.md`](docs/build-and-packaging.md).
+For a map of the documentation set and which guides cover each topic, see
+[`docs/README.md`](docs/README.md).
 For short explanations of audio frames and inference measurements, see
 [`docs/quick-notes.md`](docs/quick-notes.md). This knowledge base may grow over
 time; project requirements remain authoritative in this README.
@@ -94,10 +99,23 @@ For source-reviewed performance opportunities and a recommended benchmark
 order, see [`docs/performance-review.md`](docs/performance-review.md).
 For implemented runtime environment settings and their current integration
 state, see [`docs/interface-reference.md`](docs/interface-reference.md).
+For the investigation of reference-transcript echoing in generated speech and
+the speaker-only default that prevents reference text from entering the prompt,
+see
+[`docs/reference-transcript-echoing-report.md`](docs/reference-transcript-echoing-report.md).
 For the implemented transport-independent turn-state component and its
 current bounds, see [`docs/protocol-core.md`](docs/protocol-core.md).
 For WebSocket v1 messages, binary audio framing, limits, and current asset
 constraints, see [`docs/websocket-protocol.md`](docs/websocket-protocol.md).
+For a configurable WebSocket client that tests multi-profile turns and writes
+WAV output, see the
+[profile-switch test guide](tools/README.md#test-ordered-persona-and-emotion-changes).
+The client also supports inserting and validating silence intervals.
+For a complete Sura neutral-to-emotional story sample that saves WAV output,
+see the [one-minute conversation guide](tools/README.md#generate-a-one-minute-sura-story-sample).
+For the implemented ordered persona/emotion profile changes during a live turn
+and their remaining acceptance work, see
+[`docs/mid-turn-profile-switching-plan.md`](docs/mid-turn-profile-switching-plan.md).
 For planned future MCP discovery/tool exposure, see
 [`docs/mcp-integration-plan.md`](docs/mcp-integration-plan.md). The current
 service is an HTTP/WebSocket API and does not implement MCP.
@@ -156,9 +174,13 @@ and documentation.
 - Discover persona folders beneath the configured persona root. Use its
   `catalog.json` as the valid emotion ID list and match each ID to that
   persona's WAV profile when present.
-- Capture `persona_id` and `emotion_id` once at turn start. Use that selected
-  profile's reference WAV, conditioning, and transcript for every paragraph
-  segment and audio frame in the turn; never switch profiles mid-turn.
+- Capture the initial `persona_id` and `emotion_id` at turn start. A `profile`
+  control can switch to another validated persona/emotion pair without ending
+  the turn. Flush preceding text with the old profile and apply the new profile
+  only to subsequent text; finish an active native segment before switching.
+- Accept an ordered `silence` turn control with a bounded millisecond duration.
+  Flush preceding text, append zero-valued PCM audio in the same turn, and
+  continue later text without ending the turn.
 - The intended user-visible result is audio whose delivery reflects the
   selected emotion. Emotion IDs are reference-profile selectors, not native
   instruction tokens; audible fidelity must be verified with model-backed
@@ -166,9 +188,11 @@ and documentation.
   guarantee.
 - Decode references, downmix to mono, and resample to 24 kHz before extracting
   speaker and codec conditioning.
-- Load optional per-persona `reference_texts.json` maps keyed by WAV stem for
-  the native reference-text/ICL path; accept a sibling `.txt` transcript when
-  no manifest entry exists.
+- Use speaker-only voice conditioning by default so reference transcript text
+  is not included in the generation prompt. Allow explicit ICL conditioning
+  with `--reference-conditioning icl`; that mode uses a matching per-persona
+  `reference_texts.json` entry or sibling `.txt` transcript together with
+  cached RVQ codes. The selected mode is reported by `/v1/info`.
 - Cache extracted `.spk` and `.rvq` conditioning. The current cache key
   includes reference audio hash and file signature, talker/codec signatures,
   runtime version, codebook count, and cache format version.
@@ -180,13 +204,14 @@ and documentation.
 - Preserve transcript privacy and keep personal/local recordings out of image
   builds and source archives unless explicitly selected.
 
-The tested Base runtime reports no instruction channel. Emotion selection
-works by conditioning the whole turn with the selected emotion-specific WAV and
-its reference text. The current missing-profile fallback is the configured
-default persona's neutral WAV, so clients should consult `/v1/catalog` and pick
-a profile available for the requested persona. The output's audible emotional
-fidelity remains unverified; model-backed listening acceptance must confirm it
-before it is described as guaranteed.
+The tested Base runtime reports no instruction channel. In the current
+implementation, emotion selection conditions each segment with the active
+emotion-specific WAV and its reference text. A missing profile at `start`
+falls back to the configured default persona's neutral WAV, so clients should
+consult `/v1/catalog` and pick an available profile. Mid-turn `profile`
+changes reject unavailable explicit pairs rather than silently falling back.
+The output's audible emotional fidelity remains unverified; model-backed
+listening acceptance must confirm it before it is described as guaranteed.
 
 ### Streaming, turn control, and output
 

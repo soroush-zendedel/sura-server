@@ -1,0 +1,45 @@
+# Documentation map
+
+This directory contains implementation guides, interface references,
+investigations, plans, and measured results. Product requirements and
+acceptance criteria remain authoritative in the [main README](../README.md).
+
+## Use and operate the project
+
+- [Interface reference](interface-reference.md): implemented CLI, runtime,
+  HTTP endpoints, and configuration.
+- [WebSocket protocol](websocket-protocol.md): messages, ordering, limits, and
+  audio framing.
+- [Asset operations](asset-operations.md): models, persona files, transcripts,
+  and conditioning cache behavior.
+- [Build and packaging](build-and-packaging.md): dependencies, CMake targets,
+  and Docker status.
+
+## Understand implementation and constraints
+
+- [Protocol core](protocol-core.md): transport-independent state and bounds.
+- [qwentts capabilities](qwentts-capabilities.md): pinned engine API and
+  verified limits.
+- [Native resource audit](native-resource-audit.md): resource ownership and
+  limits across the engine and service.
+- [Performance review](performance-review.md): source-reviewed opportunities.
+- [Optional performance controls](optional-performance-controls.md) and
+  [streaming parallelism](streaming-parallelism-design.md): controls and
+  implementation status for talker/codec execution.
+
+## Plans, investigations, and measurements
+
+- [Reference transcript echoing](reference-transcript-echoing-report.md):
+  source trace and speaker-only versus ICL comparison.
+- [Mid-turn profile switching](mid-turn-profile-switching-plan.md): status and
+  remaining acceptance work.
+- [Backend benchmarks](backend-benchmarks.md): measured results; commands are
+  in [`../tools/README.md`](../tools/README.md).
+- Backend plans: [oneMKL](onemkl-backend-plan.md), [BLIS](blis-backend-plan.md),
+  and [MCP integration](mcp-integration-plan.md).
+- [Quick notes](quick-notes.md): short terminology explanations.
+
+When a behavior is implemented, update the main README and
+[interface reference](interface-reference.md) together. Keep proposals marked
+as proposals and recorded user listening reports distinct from reproducible
+checks.
