@@ -25,6 +25,7 @@
 #include "version.h"
 
 #include <atomic>
+#include <algorithm>
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
@@ -56,6 +57,7 @@
 // and the slots drain.
 struct qt_context {
     BackendPair  bp;
+    BackendPair  codec_bp;
     PipelineTTS  pt;
     BPETokenizer tok;
 
@@ -226,6 +228,8 @@ void qt_init_default_params(struct qt_init_params * p) {
 
     p->codec_chunk_sec = QT_CODEC_CHUNK_SEC_DEFAULT;
     p->cpu_threads = 0;
+    p->cpu_stream_frames = 0;
+    p->cpu_codec_threads = 0;
 }
 
 void qt_tts_default_params(struct qt_tts_params * p) {
@@ -345,7 +349,39 @@ struct qt_context * qt_init(const struct qt_init_params * params) {
     const int max_batch = params->max_batch > 1 ? params->max_batch : 1;
     // ABI v5 callers provide a shorter struct, so read the appended thread
     // override only when the caller advertises the v6 layout.
-    const int cpu_threads = params->abi_version >= 6 ? params->cpu_threads : 0;
+    const int requested_cpu_threads = params->abi_version >= 6 ? params->cpu_threads : 0;
+    const int stream_frames = params->abi_version >= 7 ? params->cpu_stream_frames : 0;
+    const int codec_threads = params->abi_version >= 8 ? params->cpu_codec_threads : 0;
+    if (codec_threads < 0) {
+        qt_set_error("qt_init: cpu_codec_threads must be zero (automatic budget split) or positive");
+        return nullptr;
+    }
+    if (requested_cpu_threads < 0) {
+        qt_set_error("qt_init: cpu_threads must be zero (automatic budget split) or positive");
+        return nullptr;
+    }
+    if (stream_frames != 0 && stream_frames != 1 && stream_frames != 2 && stream_frames != 4 && stream_frames != 8) {
+        qt_set_error("qt_init: cpu_stream_frames must be 0, 1, 2, 4, or 8");
+        return nullptr;
+    }
+
+    // Keep the default concurrent talker/codec pools within the physical
+    // CPU budget visible to this process. Positive values are explicit
+    // overrides; a zero field receives the remaining budget when possible.
+    const int cpu_budget = backend_cpu_n_threads(0);
+    int cpu_threads = requested_cpu_threads;
+    int selected_codec_threads = codec_threads;
+    if (cpu_threads == 0 && selected_codec_threads == 0) {
+        cpu_threads = (cpu_budget + 1) / 2;
+        selected_codec_threads = std::max(1, cpu_budget - cpu_threads);
+    } else if (cpu_threads == 0) {
+        cpu_threads = std::max(1, cpu_budget - selected_codec_threads);
+    } else if (selected_codec_threads == 0) {
+        selected_codec_threads = std::max(1, cpu_budget - cpu_threads);
+    }
+    qt_log(QT_LOG_INFO, "[Qwen] CPU worker budget=%d talker_threads=%d codec_threads=%d%s", cpu_budget,
+           cpu_threads, selected_codec_threads,
+           cpu_threads + selected_codec_threads > cpu_budget ? " (explicit split exceeds budget)" : "");
 
     // The chunk width resolves once here: it is a property of the
     // handle, read by every buffered decode it runs.
@@ -368,8 +404,13 @@ struct qt_context * qt_init(const struct qt_init_params * params) {
             qt_throw("qt_init: backend_init failed (no GGML backend available)");
         }
 
-        if (!pipeline_tts_load(&q->pt, params->talker_path, params->codec_path, q->bp, params->use_fa,
-                               params->clamp_fp16, max_batch, chunk_sec)) {
+        q->codec_bp = backend_init("Codec", selected_codec_threads);
+        if (!q->codec_bp.backend) {
+            qt_throw("qt_init: codec backend initialization failed");
+        }
+
+        if (!pipeline_tts_load(&q->pt, params->talker_path, params->codec_path, q->bp, q->codec_bp, params->use_fa,
+                               params->clamp_fp16, max_batch, chunk_sec, stream_frames)) {
             qt_throw("qt_init: pipeline_tts_load failed for '%s' / '%s'", params->talker_path, params->codec_path);
         }
 
@@ -415,6 +456,7 @@ void qt_free(struct qt_context * q) {
         q->worker.join();
     }
     pipeline_tts_free(&q->pt);
+    backend_release(q->codec_bp.backend, q->codec_bp.cpu_backend);
     backend_release(q->bp.backend, q->bp.cpu_backend);
     delete q;
 }

@@ -123,7 +123,12 @@ static void ggml_backend_blas_mul_mat(ggml_backend_blas_context * ctx, struct gg
 #elif defined(GGML_BLAS_USE_NVPL)
     nvpl_blas_set_num_threads(ctx->n_threads);
 #elif defined(GGML_BLAS_USE_MKL)
-    mkl_set_num_threads(ctx->n_threads);
+    // Qwen talker and codec graphs can execute on separate workers. MKL's
+    // process-wide thread setting races when each backend changes it, and
+    // multithreaded SGEMM also caused strongly degraded speech output on the
+    // supported Qwen path. Keep each MKL call thread-local and single-threaded;
+    // ggml CPU fallback work still uses its configured worker count.
+    mkl_set_num_threads_local(1);
 #endif
 
     for (int64_t i13 = 0; i13 < ne13; i13++) {
@@ -149,6 +154,7 @@ static void ggml_backend_blas_mul_mat(ggml_backend_blas_context * ctx, struct gg
 }
 
 static void ggml_backend_blas_out_prod(ggml_backend_blas_context * ctx, struct ggml_tensor * dst) {
+    GGML_UNUSED(ctx);
     const struct ggml_tensor * src0 = dst->src[0];
     const struct ggml_tensor * src1 = dst->src[1];
 
@@ -204,9 +210,11 @@ static void ggml_backend_blas_out_prod(ggml_backend_blas_context * ctx, struct g
     float * b = (float *) ((char *) src0->data);
     float * c = (float *) ((char *) dst->data);
 
+#if defined(GGML_BLAS_USE_MKL)
+    // Match MUL_MAT's thread-local MKL policy for OUT_PROD as well.
+    mkl_set_num_threads_local(1);
+#endif
     cblas_sgemm(CblasRowMajor, transposeA, CblasNoTrans, m, n, k, 1.0, a, lda, b, n, 0.0, c, n);
-
-    GGML_UNUSED(ctx);
 }
 
 // backend interface

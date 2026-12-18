@@ -35,7 +35,9 @@ public:
     void initialize(const RuntimeConfig & config,
                     const std::string & talker_path,
                     const std::string & codec_path,
-                    int cpu_threads = 0);
+                    int cpu_threads = 0,
+                    int stream_frames = 0,
+                    int codec_threads = 0);
 
     bool ready() const noexcept;
 

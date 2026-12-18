@@ -594,6 +594,13 @@ static bool codec_stream_graph_build(PipelineCodec * pc, int cls, int M, bool st
     sg->rows  = rows_in;
     sg->mask  = mask_in;
     sg->out   = h;
+    sg->sched = backend_sched_new(pc->bp, 8192);
+    if (!sg->sched) {
+        ggml_free(sg->ctx);
+        *sg = {};
+        qt_log(QT_LOG_ERROR, "[Pipeline] stream graph scheduler creation failed (T=%d, M=%d)", T, M);
+        return false;
+    }
     return true;
 }
 
@@ -622,10 +629,10 @@ static bool codec_stream_run(PipelineCodec *    pc,
     const int K    = TOKENIZER_NUM_CODEBOOKS;
     const int ring = CODEC_STREAM_RING;
 
-    ggml_backend_sched_reset(pc->sched);
-    if (!ggml_backend_sched_alloc_graph(pc->sched, sg->gf)) {
+    ggml_backend_sched_reset(sg->sched);
+    if (!ggml_backend_sched_alloc_graph(sg->sched, sg->gf)) {
         qt_log(QT_LOG_ERROR, "[Pipeline] stream scheduler allocation failed (T=%d, M=%d)", T, M);
-        ggml_backend_sched_reset(pc->sched);
+        ggml_backend_sched_reset(sg->sched);
         return false;
     }
 
@@ -649,7 +656,7 @@ static bool codec_stream_run(PipelineCodec *    pc,
     tok_trans_build_stream_mask(pos0.data(), T, M, ring, pc->transformer.sliding_window, sg->mask_buf);
     ggml_backend_tensor_set(sg->mask, sg->mask_buf.data(), 0, sg->mask_buf.size() * sizeof(float));
 
-    enum ggml_status st = ggml_backend_sched_graph_compute(pc->sched, sg->gf);
+    enum ggml_status st = ggml_backend_sched_graph_compute(sg->sched, sg->gf);
     if (st != GGML_STATUS_SUCCESS) {
         qt_log(QT_LOG_ERROR, "[Pipeline] stream graph_compute status=%d", (int) st);
         return false;
@@ -957,6 +964,10 @@ void pipeline_codec_free(PipelineCodec * pc) {
     graph_arena_free(&pc->dec_arena);
     if (pc->stream_ready) {
         auto graph_release = [](CodecStreamGraph & sg) {
+            if (sg.sched) {
+                ggml_backend_sched_free(sg.sched);
+                sg.sched = nullptr;
+            }
             if (sg.ctx) {
                 ggml_free(sg.ctx);
             }

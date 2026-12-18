@@ -1,11 +1,8 @@
 # Optional CPU streaming controls
 
-This note records two settings available in the earlier Sura CPU runtime that
-are **not implemented in the current vendored `qwentts.cpp` API or
-`sura-server`**. It is a design reference only; the project README remains the
-source of truth for requirements and acceptance criteria. These settings must
-not be shown as supported `.env` options until their engine behavior and server
-configuration are implemented and verified.
+This note records the engine-level controls and prototype status. It does not
+make them supported server `.env` settings. The project README remains the
+source of truth for requirements and acceptance criteria.
 
 For a detailed proposal covering implementation phases, backend isolation,
 bounded handoff, cancellation, and benchmark acceptance criteria, see
@@ -17,28 +14,15 @@ The earlier Sura CPU runtime used this setting to give streaming codec decoding
 its own worker pool. The intended behavior was to decode audio while the talker
 continued generating later frames, overlapping two parts of the work.
 
-The current engine decodes streaming codec chunks synchronously in its
-generation loop. Its public initialization API has `cpu_threads` for the CPU
-backend, but no separate codec thread count. Merely adding a
-`cpu_codec_threads` integer to the API would not create overlap or guarantee a
-performance gain.
-
-To add this control, a developer would need to introduce a separate codec work
-path and coordinate generated-code handoff, codec stream state, output ordering,
-cancellation, errors, and shutdown. The implementation must avoid unsafe
-concurrent use of shared ggml backend/scheduler state. It should also account
-for the total physical-core budget: a talker pool and codec pool can compete
-for the same cores, and the earlier 12-worker benchmark on this host was slower
-than six workers.
-
-Possible configuration semantics, if implemented:
-
-- `0`: automatic allocation within the server's physical-core budget;
-- positive value: requested maximum codec workers, validated against the
-  server's CPU allocation.
-
-The exact default and whether the setting is useful remain open until an
-overlapped implementation is benchmarked.
+ABI v8 adds `cpu_codec_threads` and a separate codec backend. The engine now
+has an initial bounded codec executor that owns codec operations and overlaps
+decode with later talker work. A zero thread setting allocates talker and codec
+workers from the process-visible physical CPU budget; positive values override
+that allocation and are logged if their sum exceeds the budget. Real-model
+checks have verified overlap, cancellation, backpressure, multi-lane retirement,
+and initial CPU/BLAS performance behavior. Deterministic failure/shutdown
+injection, CPU ID/cpuset reporting, and multi-request throughput remain open.
+This is not a server environment setting.
 
 ## `cpu_stream_frames`
 
@@ -49,32 +33,29 @@ Smaller chunks can deliver updates more often, at the cost of more codec and
 callback work. Larger chunks reduce callback frequency but delay later audio
 updates.
 
-The current engine instead uses a fixed streaming ramp: it emits the first
-frame promptly, then grows the chunk width through 2, 4, and up to 8 frames.
-The maximum 8-frame chunk represents about 640 ms. There is no public setting
-to change that ramp today. The buffered-decode setting `codec_chunk_sec` is a
-separate control and does not change streaming chunks.
-
-To add `cpu_stream_frames`, a developer would need to define whether the value
-replaces the ramp's maximum, the ramp itself, or only its steady-state width.
-The implementation must preserve the early first chunk, per-turn ordering,
-callback-buffer lifetime, end-of-turn flush, and cancellation fencing.
-Supported values and default should be selected with TTFA, callback rate,
-real-time factor, output correctness, and client/network behavior measurements.
+ABI v7 adds `cpu_stream_frames` (1, 2, 4, or 8), which caps the existing ramp
+without changing its early first-frame behavior. Zero retains the eight-frame
+cap. The setting is exposed on the development CLI, not server configuration.
+The recorded short-text width comparison did not show a repeatable winner; the
+eight-frame default remains. `codec_chunk_sec` remains a separate buffered
+decode control. The CLI selects CPU by default for callback streaming and BLAS
+by default for buffered WAV output when BLAS is built; either can be explicitly
+selected with `--backend cpu` or `--backend blas`.
 
 ## Relationship to CPU thread count
 
-`cpu_threads` is different. The engine now accepts it through ABI v6; a
-positive value selects CPU backend worker count, and zero selects automatic
-physical-core/cgroup-aware detection on Linux. The server configuration that
-would read an environment variable and pass this field is not implemented yet.
-It does not create a codec-specific pool or alter stream chunk sizes.
+`cpu_threads` was added in ABI v6. With ABI v8, zero thread settings are
+resolved together from the process-visible physical CPU budget; explicit
+positive settings override that split. Server environment configuration is
+not implemented. The standalone CLI backend default is mode-aware: CPU for
+callback streaming and BLAS for buffered output when available.
 
-## Suggested evaluation before adoption
+## Remaining acceptance checks
 
-If either optional control is implemented, compare it against the current
-engine behavior using the same model pair, persona, text, seed, host, physical
-CPU allocation, and memory limit. Record TTFA, total generation time, RTF,
-callback intervals, peak RSS, CPU use by phase, and WAV validity. Test cancel,
-disconnect, queue saturation, and slow consumers. Keep a setting only if it
-produces a repeatable benefit that justifies its complexity and resource use.
+The focused checks and comparison results are recorded in
+[`streaming-parallelism-progress.md`](streaming-parallelism-progress.md).
+Still open are deterministic codec/callback/shutdown failure injection,
+physical CPU ID reporting and cpuset/quota runtime checks, and throughput
+measurement under concurrent requests. The existing benchmarks report
+startup-inclusive CPU use and first audio, so they do not replace per-stage
+CPU sampling on additional hardware.

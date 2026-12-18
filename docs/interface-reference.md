@@ -7,6 +7,14 @@ are still in progress, so this setting is not yet wired to Docker Compose.
 
 ## Runtime environment
 
+The native engine ABI also accepts the internal `cpu_stream_frames` init
+field, exposed to the development `qwen-tts` CLI as `--stream-frames 1|2|4|8`.
+It caps the streaming codec ramp while retaining the initial 1, 2, 4 sequence
+up to that cap. The CLI option only affects streaming callback mode; ordinary
+buffered WAV synthesis is unaffected. This is an engine/benchmark control,
+not yet a server environment variable or Docker setting. Zero at the C ABI
+selects the legacy cap of eight frames.
+
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `SURA_BACKEND` | `cpu`, `blas` | `cpu` | Selects the qwentts backend during native model initialization. |
@@ -28,6 +36,58 @@ the engine's diagnostic. There is no silent fallback to CPU for an explicit
 `blas` choice. The setting selects a CPU backend; it does not enable GPU
 support.
 
+## Standalone `qwen-tts` backend selection
+
+The development CLI has a separate mode-aware default. Codec/talker overlap
+applies to callback streaming (`-o -`); buffered batch output decodes after
+generation without stage overlap.
+
+| CLI option | Values | Default | Effect |
+| --- | --- | --- | --- |
+| `--backend` | `cpu`, `blas`, `mkl` | Automatic by output mode | Explicitly selects the backend for model initialization; `mkl` validates the compiled BLAS vendor. |
+
+With no `--backend` and no non-empty `GGML_BACKEND` override, buffered WAV
+output selects BLAS when available and otherwise CPU. Callback streaming with
+`-o -` selects CPU. A non-empty `GGML_BACKEND` preserves the legacy explicit
+override; `--backend` takes precedence over it. Explicit BLAS selection fails
+if the build lacks a working BLAS backend. The selected backend appears in the
+CLI log. This policy applies to the standalone development CLI only; the
+server runtime core's `SURA_BACKEND` selects one backend per initialized
+runtime and is not yet wired to a server process. Either selected backend can
+run the overlap executor when streaming callbacks are active.
+
+Intel oneMKL is a CMake-selected vendor for the generic ggml `BLAS` backend.
+`--backend mkl` verifies that the linked BLAS device reports MKL, then selects
+that `BLAS` device. It fails on CPU-only or non-MKL BLAS builds. The oneMKL
+SGEMM path is limited to one thread per call using MKL's thread-local control;
+the configured worker count still applies to CPU fallback operations. This
+avoids the distorted model audio observed with multithreaded MKL calls. A
+short smoke and a same-seed long streaming sample completed successfully on
+this host.
+See the [oneMKL plan](onemkl-backend-plan.md) for build and verification steps.
+The long-text timing and audio comparison, including the serialized and Python
+Sura samples, is in the [backend benchmark report](backend-benchmarks.md).
+
+Examples:
+
+```sh
+# Buffered output: BLAS by default when built.
+printf '%s\n' 'Hello there.' | qwen-tts --model talker.gguf --codec codec.gguf \
+  --ref-wav neutral.wav -o batch.wav
+
+# Streamed output: CPU overlap by default.
+printf '%s\n' 'Hello there.' | qwen-tts --model talker.gguf --codec codec.gguf \
+  --ref-wav neutral.wav -o - > stream.wav
+
+# Force either backend in either mode.
+printf '%s\n' 'Hello there.' | qwen-tts --backend blas --model talker.gguf \
+  --codec codec.gguf --ref-wav neutral.wav -o - > stream-blas.wav
+
+# Intel oneMKL build: vendor-checked MKL SGEMM with its verified one-thread policy.
+printf '%s\n' 'Hello there.' | qwen-tts --backend mkl --model talker.gguf \
+  --codec codec.gguf --ref-wav neutral.wav -o - > stream-mkl.wav
+```
+
 The engine chooses its CPU thread count automatically by default. The native
 initialization adapter accepts an explicit positive thread count for a future
 server configuration, but no server-owned environment variable for that
@@ -42,6 +102,27 @@ functions, nor Docker/Compose environment wiring. Thus these are implemented
 runtime-core interfaces, not a ready-to-run server configuration. The
 standalone vendored `qwen-tts` CLI continues to select a backend through
 `GGML_BACKEND` directly.
+
+The engine initialization ABI v8 and development `qwen-tts` CLI support a
+streaming decoder width cap. Use `--stream-frames 1`, `2`, `4`, or `8` with
+`-o -` to select the cap. This control only changes callback streaming; it
+does not change buffered WAV synthesis. Zero in `qt_init_params` preserves
+the previous eight-frame cap. The server adapter accepts the equivalent
+`stream_frames` argument, but server-owned configuration is not implemented.
+
+ABI v8 also adds `cpu_codec_threads`. The `qwen-tts` development CLI exposes
+this as `--codec-threads`; zero in the ABI allocates talker and codec workers
+from the process-visible physical CPU budget. Explicit positive counts override
+that allocation and may exceed the budget (the engine logs this condition).
+The codec now loads on a separate backend pair. Its bounded executor can
+overlap decode with later talker work. Streaming callbacks run on that
+executor thread for both single and batched synthesis; callbacks must be
+thread safe, non-reentrant, and return promptly. Real-model checks cover
+overlap timelines, queue backpressure, cancellation, multi-lane retirement,
+and CPU/BLAS performance. The prototype is still not wired to a server
+process. See the [streaming parallelism implementation notes](streaming-parallelism-implementation.md)
+and [progress report](streaming-parallelism-progress.md) for verified results
+and remaining acceptance work.
 
 ## Focused build verification
 

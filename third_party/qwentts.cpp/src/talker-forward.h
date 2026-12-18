@@ -43,6 +43,7 @@
 #include "kv-cache.h"
 #include "talker-decode-graph.h"
 #include "talker-weights.h"
+#include "backend.h"
 
 #include <cmath>
 #include <cstdint>
@@ -622,6 +623,7 @@ static struct ggml_tensor * talker_layer_forward_batch(struct ggml_context * ctx
 // and masks stay plain inputs re-uploaded before every replay since
 // each slot's n_past moves every step.
 static bool talker_decode_graph_build(const TalkerWeights *        tw,
+                                      BackendPair                  bp,
                                       KVCache *                    kv,
                                       struct ggml_tensor *         hidden_bridge,
                                       struct ggml_tensor * const * acoustic_embd,
@@ -707,6 +709,11 @@ static bool talker_decode_graph_build(const TalkerWeights *        tw,
     tg->rows_data.resize((size_t) N);
     tg->n_kv_pad = n_kv_pad;
     tg->N        = N;
+    tg->sched    = backend_sched_new(bp, 8192);
+    if (!tg->sched) {
+        talker_decode_graph_free(tg);
+        return false;
+    }
     return true;
 }
 
@@ -722,7 +729,7 @@ static bool talker_decode_graph_build(const TalkerWeights *        tw,
 // the bridge back as [hidden, N] for dump paths.
 static bool talker_forward_decode(const TalkerWeights *            tw,
                                   KVCache *                        kv,
-                                  ggml_backend_sched_t             sched,
+                                  BackendPair                      bp,
                                   std::vector<TalkerDecodeGraph> & graphs,
                                   struct ggml_tensor *             hidden_bridge,
                                   const int32_t *                  frame_ids,
@@ -753,15 +760,15 @@ static bool talker_forward_decode(const TalkerWeights *            tw,
     if (tg->ctx && tg->N != N) {
         talker_decode_graph_free(tg);
     }
-    if (!tg->ctx && !talker_decode_graph_build(tw, kv, hidden_bridge, acoustic_embd, n_acoustic, n_kv_pad, N,
+    if (!tg->ctx && !talker_decode_graph_build(tw, bp, kv, hidden_bridge, acoustic_embd, n_acoustic, n_kv_pad, N,
                                                use_flash_attn, clamp_fp16, tg)) {
         return false;
     }
 
-    ggml_backend_sched_reset(sched);
-    if (!ggml_backend_sched_alloc_graph(sched, tg->gf)) {
+    ggml_backend_sched_reset(tg->sched);
+    if (!ggml_backend_sched_alloc_graph(tg->sched, tg->gf)) {
         fprintf(stderr, "[TalkerForward] FATAL: decode scheduler allocation failed\n");
-        ggml_backend_sched_reset(sched);
+        ggml_backend_sched_reset(tg->sched);
         return false;
     }
 
@@ -790,7 +797,7 @@ static bool talker_forward_decode(const TalkerWeights *            tw,
         ggml_backend_tensor_set(tg->mask_in, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
     }
 
-    if (ggml_backend_sched_graph_compute(sched, tg->gf) != GGML_STATUS_SUCCESS) {
+    if (ggml_backend_sched_graph_compute(tg->sched, tg->gf) != GGML_STATUS_SUCCESS) {
         fprintf(stderr, "[TalkerForward] FATAL: decode graph compute failed\n");
         return false;
     }

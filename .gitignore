@@ -1,0 +1,71 @@
+# Local benchmark results, generated audio, and reports
+/outputs/
+/benchmark-results/
+/benchmark-output/
+
+# Local model weights and downloaded assets
+/models/
+*.gguf
+*.gguf.part
+*.gguf.tmp
+
+# Local persona recordings and extracted conditioning/cache files.
+# Keep the documented bundled default persona tracked if it is licensed for
+# redistribution; put private recordings under one of these local-only paths.
+/personas/local/
+/personas/private/
+/personas/sura/
+*.spk
+*.rvq
+
+# Build trees and generated CMake/native artifacts
+/build/
+/build-*/
+/cmake-build-*/
+/_build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+Makefile.generated
+
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.pdb
+
+# Python tooling environments and caches (not part of the server runtime)
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor, operating system, and local environment files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+*.swp
+*.swo
+*~
+
+# Runtime and benchmark logs; generated WAVs outside outputs are not ignored
+# automatically so intentional, reviewable sample assets can be added.
+*.log
+
+# Local Codex session transcript, which can include terminal/environment data
+/codex-session-*

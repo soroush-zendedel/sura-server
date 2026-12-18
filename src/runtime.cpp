@@ -89,7 +89,9 @@ NativeRuntime & NativeRuntime::operator=(NativeRuntime && other) noexcept {
 void NativeRuntime::initialize(const RuntimeConfig & config,
                                const std::string & talker_path,
                                const std::string & codec_path,
-                               int cpu_threads) {
+                               int cpu_threads,
+                               int stream_frames,
+                               int codec_threads) {
     if (context_ != nullptr) {
         throw std::logic_error("native runtime is already initialized");
     }
@@ -98,6 +100,12 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
     }
     if (cpu_threads < 0) {
         throw std::invalid_argument("cpu_threads must be zero (automatic) or positive");
+    }
+    if (stream_frames != 0 && stream_frames != 1 && stream_frames != 2 && stream_frames != 4 && stream_frames != 8) {
+        throw std::invalid_argument("stream_frames must be zero (automatic) or one of 1, 2, 4, 8");
+    }
+    if (codec_threads < 0) {
+        throw std::invalid_argument("codec_threads must be zero (inherit) or positive");
     }
 
     std::lock_guard<std::mutex> lock(initialization_mutex());
@@ -108,6 +116,8 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
     params.talker_path = talker_path.c_str();
     params.codec_path = codec_path.c_str();
     params.cpu_threads = cpu_threads;
+    params.cpu_stream_frames = stream_frames;
+    params.cpu_codec_threads = codec_threads;
 
     context_ = qt_init(&params);
     if (context_ == nullptr) {

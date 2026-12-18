@@ -1,0 +1,180 @@
+# Benchmark tools
+
+This folder contains command-line drivers for measuring the Qwen C++ engine
+and, for comparison, an existing Sura Python installation. These scripts are
+for local experiments; they are not part of the `sura-server` runtime. The
+project requirements and acceptance criteria remain authoritative in the
+[main README](../README.md), and benchmark findings are summarized in
+[`docs/backend-benchmarks.md`](../docs/backend-benchmarks.md).
+
+## Requirements
+
+- Linux with Python 3.10 or later. The scripts use only Python standard
+  library modules.
+- Built `qwen-tts` CLI executables with the CPU backend and whichever optional
+  backends you intend to compare. For a oneMKL build, activate oneAPI in the
+  shell before running the benchmark.
+- A compatible Base Q4_K_M talker GGUF, 12 Hz tokenizer/codec GGUF, reference
+  WAV, and UTF-8 benchmark text file.
+- Enough memory for the model and its runtime. Each measured repetition starts
+  a separate CLI process and loads the models again.
+
+The examples below assume the repository root is the current directory and
+that model files are stored under `models/`. Set `BENCH_ROOT` if you run them
+from another directory. Change the build directory names if your CMake build
+uses different locations.
+
+```bash
+export BENCH_ROOT="$(pwd)"
+export TALKER="$BENCH_ROOT/models/Qwen3-TTS-0.6B-GGUF/qwen-talker-0.6b-base-Q4_K_M.gguf"
+export CODEC="$BENCH_ROOT/models/Qwen3-TTS-0.6B-GGUF/qwen-tokenizer-12hz-Q4_K_M.gguf"
+export REF_WAV="$BENCH_ROOT/personas/default/neutral.wav"
+export TEXT_FILE="$BENCH_ROOT/outputs/long_text.txt"
+```
+
+Confirm that the input files and CLI executables exist before starting a long
+run:
+
+```bash
+test -r "$TALKER" && test -r "$CODEC" && test -r "$REF_WAV" && test -r "$TEXT_FILE"
+test -x "$BENCH_ROOT/build-cpu/bin/qwen-tts"
+test -x "$BENCH_ROOT/build-openblas/bin/qwen-tts"
+test -x "$BENCH_ROOT/build-onemkl/bin/qwen-tts"
+```
+
+## Run one C++ streaming benchmark
+
+`streaming-benchmark.py` runs a single CLI configuration several times. Every
+run starts a new process, writes a WAV file and diagnostic log, and prints
+first-audio time, total wall time, generated audio duration, RTF, process CPU
+average, peak RSS, and codec queue statistics when available.
+
+```bash
+python3 tools/streaming-benchmark.py \
+  --cli "$BENCH_ROOT/build-cpu/bin/qwen-tts" \
+  --model "$TALKER" \
+  --codec "$CODEC" \
+  --ref-wav "$REF_WAV" \
+  --text "Hello there. This is a short streaming benchmark." \
+  --seed 41 \
+  --threads 3 \
+  --codec-threads 3 \
+  --stream-frames 4 \
+  --backend cpu \
+  --repetitions 3 \
+  --output-dir "$BENCH_ROOT/outputs/benchmarks/manual-cpu-3x3"
+```
+
+Supported stream widths are `1`, `2`, `4`, and `8`. Supported explicit
+backend selectors are `cpu`, `blas`, and `mkl`; the selected backend must exist
+in the supplied executable. Leave out `--backend` to use the executable's
+default. `--threads` controls talker workers and `--codec-threads` controls
+codec workers. Both default to zero (engine default) when omitted.
+
+To measure the serialized codec path with a CPU executable, add
+`--synchronous-codec`:
+
+```bash
+python3 tools/streaming-benchmark.py \
+  --cli "$BENCH_ROOT/build-cpu/bin/qwen-tts" \
+  --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
+  --text "Hello there. This is a short streaming benchmark." \
+  --seed 41 --threads 3 --codec-threads 3 --stream-frames 4 \
+  --backend cpu --synchronous-codec --repetitions 3 \
+  --output-dir "$BENCH_ROOT/outputs/benchmarks/manual-cpu-serialized-3x3"
+```
+
+Choose a new output directory for each independent experiment. The individual
+driver names WAVs `stream-<width>-run-<number>.wav` and writes the matching
+`.log` beside each WAV. It does not overwrite existing WAV paths safely; use a
+fresh directory or review and move old results yourself.
+
+## Run the C++ backend matrix
+
+`run-cpp-backend-matrix.py` runs four paths at each requested worker count:
+CPU overlap, CPU serialized, OpenBLAS overlap, and oneMKL overlap. By default
+it uses 3+3 and 6+6 workers, three repetitions, and stream width four.
+
+```bash
+python3 tools/run-cpp-backend-matrix.py \
+  --cpu-cli "$BENCH_ROOT/build-cpu/bin/qwen-tts" \
+  --openblas-cli "$BENCH_ROOT/build-openblas/bin/qwen-tts" \
+  --onemkl-cli "$BENCH_ROOT/build-onemkl/bin/qwen-tts" \
+  --model "$TALKER" \
+  --codec "$CODEC" \
+  --ref-wav "$REF_WAV" \
+  --text-file "$TEXT_FILE" \
+  --output-dir "$BENCH_ROOT/outputs/benchmarks/backend-matrix" \
+  --repetitions 3 \
+  --stream-frames 4 \
+  --thread-counts 3 6
+```
+
+The matrix sets `OPENBLAS_NUM_THREADS=1` for the OpenBLAS runs. It resumes
+based on the count of existing per-run log files in each configuration
+directory. For a clean experiment, choose a new `--output-dir`; for a resumed
+experiment, use its original output directory and the same settings. Avoid
+mixing unrelated runs in one directory because the resume logic counts logs,
+not whether their settings match.
+
+The matrix output is grouped as follows:
+
+```text
+outputs/benchmarks/backend-matrix/
+  cpp-cpu-overlap/talker3-codec3/
+  cpp-cpu-overlap/talker6-codec6/
+  cpp-cpu-serialized/...
+  cpp-openblas-overlap/...
+  cpp-onemkl-overlap/...
+```
+
+The six-core test host used for the checked-in report was oversubscribed by
+6+6 worker configurations. Start with worker totals at or below the number of
+physical cores available to the process, then include higher counts only when
+you specifically want to measure oversubscription.
+
+## Run the existing Sura Python comparison
+
+`python-sura-benchmark.py` invokes an installed Sura CLI as a subprocess. It
+does not import the parent Sura package into the C++ server. This is an
+optional cross-project comparison and requires a Sura environment and TOML
+configuration that already point at compatible model and persona assets.
+
+```bash
+python3 tools/python-sura-benchmark.py \
+  --sura /path/to/sura-venv/bin/sura \
+  --config /path/to/sura-config.toml \
+  --text "$TEXT_FILE" \
+  --output "$BENCH_ROOT/outputs/benchmarks/python-sura/long-text.wav" \
+  --threads 4 \
+  --codec-threads 6 \
+  --stream-frames 4 \
+  --persona-id default \
+  --emotion-id neutral
+```
+
+The output WAV and matching log are created at the requested path. The script
+refuses to overwrite an existing output WAV. It prints a JSON result with
+audio duration, first-audio latency, end-to-end wall time and RTF, process CPU
+average, peak RSS, WAV path, and log path. Its RTF includes process/model and
+voice setup, so it has a wider timing scope than the C++ engine RTF; document
+that difference when comparing results.
+
+## Reading the measurements
+
+- **First audio** is measured from process launch until the first audio bytes
+  are observed. It includes startup and model loading in these scripts.
+- **Wall time** is the whole benchmark subprocess duration.
+- **RTF** is synthesis time divided by generated audio duration. In the C++
+  driver it is parsed from the engine log and normally excludes startup; the
+  Python comparison reports end-to-end RTF.
+- **Process CPU average** is child CPU time divided by wall time. `100%` means
+  one logical CPU was fully used on average.
+- **Peak RSS** is the process high-water resident memory reported by the
+  operating system. On Linux, the scripts report it in KiB or GiB as labeled.
+- Each run uses a separate process, so model initialization repeats for every
+  repetition. Use the same input, model files, worker settings, and stream
+  width when comparing paths.
+
+For interpretation of the current repeated matrix and links to its generated
+audio, see [`docs/backend-benchmarks.md`](../docs/backend-benchmarks.md).

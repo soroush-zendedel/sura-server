@@ -18,9 +18,24 @@
 #include "talker-forward.h"
 #include "timer.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+static uint64_t pipeline_monotonic_us() {
+    return (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 static void parse_codec_specials(const GGUFModel & gf, CodecSpecials & cs) {
     cs.pad_id       = (int) gf_get_u32(gf, "qwen3-tts.codec.pad_id");
@@ -117,6 +132,10 @@ static bool pipeline_tts_cp_graphs_ensure(PipelineTTS * pt, int N) {
     if (s.frame.ctx != NULL) {
         return true;
     }
+    if (!s.sched) {
+        s.sched = backend_sched_new(pt->bp, 8192);
+        if (!s.sched) return false;
+    }
 
     // Sampler inputs and the codes accumulator, resident on the
     // backend for the process lifetime: every graph of the set views
@@ -149,10 +168,12 @@ bool pipeline_tts_load(PipelineTTS * pt,
                        const char *  talker_gguf_path,
                        const char *  codec_gguf_path,
                        BackendPair   bp,
+                       BackendPair   codec_bp,
                        bool          use_fa,
                        bool          clamp_fp16,
                        int           max_batch,
-                       float         codec_chunk_sec) {
+                       float         codec_chunk_sec,
+                       int           stream_frame_cap) {
     pt->bp                  = bp;
     pt->backend             = bp.backend;
     pt->sched               = NULL;
@@ -165,6 +186,7 @@ bool pipeline_tts_load(PipelineTTS * pt,
     // Chunk width of the buffered decode. The conversion is a fixed
     // 12.5 Hz ratio, so it lands here once instead of per synthesis.
     pt->codec_chunk_frames = pipeline_tts_duration_sec_to_tokens(pt, codec_chunk_sec);
+    pt->stream_frame_cap = stream_frame_cap > 0 ? stream_frame_cap : 8;
 
     // Fused flash attention needs a GPU kernel; CPU only backends fall
     // back to the F32 manual chain automatically. clamp_fp16 is forwarded
@@ -215,7 +237,7 @@ bool pipeline_tts_load(PipelineTTS * pt,
     pt->has_speaker_encoder = (pt->model_type == "base");
     pt->spk_enc_loaded      = false;
 
-    if (!pipeline_codec_load(&pt->codec, codec_gguf_path, bp)) {
+    if (!pipeline_codec_load(&pt->codec, codec_gguf_path, codec_bp)) {
         code_predictor_weights_free(&pt->code_predictor);
         talker_weights_free(&pt->talker);
         gf_close(&pt->gguf_talker);
@@ -386,6 +408,7 @@ void pipeline_tts_free(PipelineTTS * pt) {
         ggml_backend_sched_free(pt->sched);
         pt->sched = NULL;
     }
+    pipeline_tts_codec_executor_stop(pt);
     pipeline_codec_free(&pt->codec);
     if (pt->spk_enc_loaded) {
         speaker_encoder_weights_free(&pt->speaker_encoder);
@@ -535,6 +558,8 @@ struct TtsSlot {
     // -1 for buffered and wav slots.
     bool                              streaming;
     int                               codec_set;
+    std::shared_ptr<std::atomic<bool>> codec_cancelled;
+    std::shared_ptr<double> codec_async_ms;
     std::vector<std::vector<int32_t>> all_codes;
 
     bool      finished;
@@ -542,6 +567,151 @@ struct TtsSlot {
     TtsPerf   perf;
     Timer     t_total;
 };
+
+// Serial command executor for mutable PipelineCodec state. Commands own
+// their inputs; callers may queue decode work while the talker advances.
+// Capacity is charged in codec frames, and synchronous control commands
+// provide ordering barriers for lane mutation and teardown.
+class CodecExecutor {
+public:
+    enum class PostResult { queued, cancelled, failed };
+    explicit CodecExecutor(PipelineCodec * codec, size_t capacity_frames)
+        : codec_(codec), capacity_frames_(capacity_frames),
+          synchronous_(std::getenv("QWEN_CODEC_SYNC") != nullptr && std::strcmp(std::getenv("QWEN_CODEC_SYNC"), "1") == 0),
+          thread_([this] { run(); }) {}
+    ~CodecExecutor() { stop(); }
+
+    PostResult post(size_t frames, std::function<bool(PipelineCodec *)> fn,
+                    const std::function<bool()> & cancel_all) {
+        const auto start = std::chrono::steady_clock::now();
+        std::unique_lock<std::mutex> lock(mu_);
+        while (!stopping_ && !failed_ && queued_frames_ + frames > capacity_frames_) {
+            lock.unlock();
+            const bool cancelled = cancel_all && cancel_all();
+            lock.lock();
+            if (cancelled) {
+                producer_wait_ms_ += std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - start).count();
+                return PostResult::cancelled;
+            }
+            cv_space_.wait_for(lock, std::chrono::milliseconds(10));
+        }
+        producer_wait_ms_ += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        if (stopping_ || failed_) return PostResult::failed;
+        lock.unlock();
+        const bool cancelled = cancel_all && cancel_all();
+        lock.lock();
+        if (cancelled) return PostResult::cancelled;
+        if (stopping_ || failed_) return PostResult::failed;
+        queued_frames_ += frames;
+        peak_queued_frames_ = std::max(peak_queued_frames_, queued_frames_);
+        posted_commands_++;
+        queue_.push_back({next_id_++, frames, std::move(fn), nullptr});
+        cv_work_.notify_one();
+        if (!synchronous_) return PostResult::queued;
+        lock.unlock();
+        return barrier() ? PostResult::queued : PostResult::failed;
+    }
+
+    bool call(std::function<bool(PipelineCodec *)> fn) {
+        auto result = std::make_shared<std::promise<bool>>();
+        auto future = result->get_future();
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            if (stopping_ || failed_) return false;
+            queue_.push_back({next_id_++, 0, std::move(fn), result});
+            cv_work_.notify_one();
+        }
+        return future.get();
+    }
+
+    bool barrier() {
+        return call([](PipelineCodec *) { return true; });
+    }
+
+    void stop() {
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            if (stopping_) return;
+            stopping_ = true;
+        }
+        cv_work_.notify_all();
+        cv_space_.notify_all();
+        if (thread_.joinable()) thread_.join();
+        qt_log(QT_LOG_INFO, "[CodecWorker] commands=%zu peak_queued_frames=%zu producer_wait=%.1f ms",
+               posted_commands_, peak_queued_frames_, producer_wait_ms_);
+    }
+
+private:
+    struct Command {
+        uint64_t id;
+        size_t frames;
+        std::function<bool(PipelineCodec *)> fn;
+        std::shared_ptr<std::promise<bool>> result;
+    };
+    void run() {
+        for (;;) {
+            Command command;
+            {
+                std::unique_lock<std::mutex> lock(mu_);
+                cv_work_.wait(lock, [&] { return stopping_ || !queue_.empty(); });
+                if (queue_.empty() && stopping_) return;
+                command = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            const uint64_t started_us = pipeline_monotonic_us();
+            if (command.frames > 0) {
+                qt_log(QT_LOG_INFO, "[Timeline] codec_decode id=%llu phase=start us=%llu frames=%zu",
+                       (unsigned long long) command.id, (unsigned long long) started_us, command.frames);
+            }
+            bool ok = false;
+            try { ok = command.fn(codec_); } catch (...) { ok = false; }
+            const uint64_t ended_us = pipeline_monotonic_us();
+            if (command.frames > 0) {
+                qt_log(QT_LOG_INFO, "[Timeline] codec_decode id=%llu phase=end us=%llu ok=%d",
+                       (unsigned long long) command.id, (unsigned long long) ended_us, ok ? 1 : 0);
+            }
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                if (!ok) failed_ = true;
+                queued_frames_ -= command.frames;
+            }
+            if (command.result) command.result->set_value(ok);
+            cv_space_.notify_all();
+            if (!ok) {
+                std::lock_guard<std::mutex> lock(mu_);
+                while (!queue_.empty()) {
+                    Command dropped = std::move(queue_.front());
+                    queue_.pop_front();
+                    queued_frames_ -= dropped.frames;
+                    if (dropped.result) dropped.result->set_value(false);
+                }
+                cv_space_.notify_all();
+            }
+        }
+    }
+
+    PipelineCodec * codec_;
+    size_t capacity_frames_;
+    bool synchronous_;
+    std::mutex mu_;
+    std::condition_variable cv_work_, cv_space_;
+    std::deque<Command> queue_;
+    size_t queued_frames_ = 0;
+    uint64_t next_id_ = 1;
+    size_t peak_queued_frames_ = 0, posted_commands_ = 0;
+    double producer_wait_ms_ = 0.0;
+    bool stopping_ = false, failed_ = false;
+    std::thread thread_;
+};
+
+void pipeline_tts_codec_executor_stop(PipelineTTS * pt) {
+    if (pt && pt->codec_executor) {
+        pt->codec_executor->stop();
+        pt->codec_executor.reset();
+    }
+}
 
 struct TtsEngine {
     PipelineTTS *        pt;
@@ -561,9 +731,7 @@ struct TtsEngine {
     int                  codec_pending_n;  // rows accumulated, < codec_target
     std::vector<int32_t> codec_pending;    // [row][lane][K] frame rows
     std::vector<uint8_t> codec_live;       // per lane: rows are real frames
-    std::vector<int32_t> codec_codes;      // [T, K, M] flush upload layout
-    std::vector<float>   codec_audio;      // [lane][8 * hop] flush output
-    std::vector<float *> codec_outs;       // per lane out or NULL
+    std::shared_ptr<CodecExecutor> codec_worker;
 };
 
 TtsEngine * tts_engine_new(PipelineTTS * pt, BPETokenizer * tok) {
@@ -579,9 +747,11 @@ TtsEngine * tts_engine_new(PipelineTTS * pt, BPETokenizer * tok) {
     e->codec_pending_n = 0;
     e->codec_pending.assign(maxT * maxM * K, 0);
     e->codec_live.assign(maxM, 0);
-    e->codec_codes.assign(maxT * maxM * K, 0);
-    e->codec_audio.assign(maxM * maxT * (size_t) TOKENIZER_HOP_LENGTH, 0.0f);
-    e->codec_outs.assign(maxM, nullptr);
+    if (!pt->codec_executor) {
+        pt->codec_executor = std::make_shared<CodecExecutor>(
+            &pt->codec, maxM * (size_t) (1 << (CODEC_STREAM_CLASSES - 1)));
+    }
+    e->codec_worker = pt->codec_executor;
     e->slots.reserve(maxM);
     return e;
 }
@@ -615,54 +785,90 @@ static bool tts_engine_codec_flush(TtsEngine * e) {
     const int     M   = e->codec_M;
     const int     K   = pt->num_code_groups;
     const int     hop = TOKENIZER_HOP_LENGTH;
-    Timer         t_codec;
     while (e->codec_pending_n > 0) {
-        int T = 1 << (CODEC_STREAM_CLASSES - 1);
+        int T = e->pt->stream_frame_cap;
         while (T > e->codec_pending_n) {
             T >>= 1;
         }
+        std::vector<int32_t> codes((size_t) T * (size_t) K * (size_t) M);
         for (int m = 0; m < M; m++) {
             for (int k = 0; k < K; k++) {
                 for (int t = 0; t < T; t++) {
-                    e->codec_codes[(size_t) (m * K + k) * (size_t) T + (size_t) t] =
+                    codes[(size_t) (m * K + k) * (size_t) T + (size_t) t] =
                         e->codec_pending[((size_t) t * (size_t) M + (size_t) m) * (size_t) K + (size_t) k];
                 }
             }
         }
+        struct CallbackLane {
+            bool live;
+            qt_audio_chunk_cb callback;
+            void * user_data;
+            qt_cancel_cb cancel;
+            void * cancel_user_data;
+            std::shared_ptr<std::atomic<bool>> cancelled;
+            std::shared_ptr<double> elapsed_ms;
+        };
+        std::vector<CallbackLane> lanes((size_t) M);
         for (int m = 0; m < M; m++) {
-            TtsSlot *  s    = tts_engine_codec_lane_slot(e, m);
-            const bool want = s && e->codec_live[(size_t) m] && s->fin_status != QT_STATUS_CANCELLED &&
-                              s->job->params->on_chunk != NULL;
-            e->codec_outs[(size_t) m] =
-                want ? e->codec_audio.data() + (size_t) m * (size_t) (1 << (CODEC_STREAM_CLASSES - 1)) * (size_t) hop :
-                       nullptr;
+            TtsSlot * s = tts_engine_codec_lane_slot(e, m);
+            lanes[(size_t) m] = {s && e->codec_live[(size_t) m],
+                                 s ? s->job->params->on_chunk : nullptr,
+                                 s ? s->job->params->on_chunk_user_data : nullptr,
+                                 s ? s->job->params->cancel : nullptr,
+                                 s ? s->job->params->cancel_user_data : nullptr,
+                                 s ? s->codec_cancelled : nullptr,
+                                 s ? s->codec_async_ms : nullptr};
         }
-        if (!pipeline_codec_decode_stream_batch(&pt->codec, e->codec_codes.data(), T, M, e->codec_outs.data())) {
+        const auto all_cancelled = [cancel_lanes = lanes]() mutable {
+            bool all = true;
+            for (const CallbackLane & lane : cancel_lanes) {
+                if (!lane.live || !lane.cancelled) continue;
+                if (lane.cancel && lane.cancel(lane.cancel_user_data)) lane.cancelled->store(true);
+                all = all && lane.cancelled->load();
+            }
+            return all;
+        };
+        const auto result = e->codec_worker->post((size_t) T * (size_t) M,
+            [codes = std::move(codes), lanes = std::move(lanes), T, M, hop](PipelineCodec * codec) mutable {
+                const auto started = std::chrono::steady_clock::now();
+                std::vector<float> audio((size_t) M * (size_t) T * (size_t) hop);
+                std::vector<float *> outputs((size_t) M, nullptr);
+                for (int m = 0; m < M; ++m) {
+                    const CallbackLane & lane = lanes[(size_t) m];
+                    if (lane.live && lane.callback && (!lane.cancelled || !lane.cancelled->load()))
+                        outputs[(size_t) m] = audio.data() + (size_t) m * (size_t) T * (size_t) hop;
+                }
+                if (!pipeline_codec_decode_stream_batch(codec, codes.data(), T, M, outputs.data())) return false;
+                for (int m = 0; m < M; ++m) {
+                    const CallbackLane & lane = lanes[(size_t) m];
+                    if (outputs[(size_t) m] && (!lane.cancelled || !lane.cancelled->load()) &&
+                        !lane.callback(outputs[(size_t) m], T * hop, lane.user_data)) {
+                        if (lane.cancelled) lane.cancelled->store(true);
+                    }
+                }
+                const double elapsed = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - started).count();
+                for (const CallbackLane & lane : lanes)
+                    if (lane.elapsed_ms) *lane.elapsed_ms += elapsed;
+                return true;
+            }, all_cancelled);
+        if (result == CodecExecutor::PostResult::cancelled) {
+            for (TtsSlot & slot : e->slots) {
+                if (slot.codec_set >= 0 && slot.codec_cancelled && slot.codec_cancelled->load()) {
+                    slot.finished = true;
+                    slot.fin_status = QT_STATUS_CANCELLED;
+                }
+            }
+            e->codec_pending_n = 0;
+            return true;
+        }
+        if (result != CodecExecutor::PostResult::queued) {
             return false;
         }
         e->codec_pending_n -= T;
         if (e->codec_pending_n > 0) {
             std::memmove(e->codec_pending.data(), e->codec_pending.data() + (size_t) T * (size_t) M * (size_t) K,
                          (size_t) e->codec_pending_n * (size_t) M * (size_t) K * sizeof(int32_t));
-        }
-        for (int m = 0; m < M; m++) {
-            if (!e->codec_outs[(size_t) m]) {
-                continue;
-            }
-            TtsSlot *                    s = tts_engine_codec_lane_slot(e, m);
-            const struct qt_tts_params * p = s->job->params;
-            if (!p->on_chunk(e->codec_outs[(size_t) m], T * hop, p->on_chunk_user_data)) {
-                qt_log(QT_LOG_INFO, "[Pipeline] on_chunk callback aborted the synthesis (lane %d)", m);
-                s->finished   = true;
-                s->fin_status = QT_STATUS_CANCELLED;
-            }
-        }
-    }
-    const double ms = t_codec.ms();
-    for (int m = 0; m < M; m++) {
-        TtsSlot * s = tts_engine_codec_lane_slot(e, m);
-        if (s) {
-            s->perf.codec_ms += ms;
         }
     }
     return true;
@@ -677,47 +883,41 @@ static bool tts_engine_codec_flush(TtsEngine * e) {
 // width chunks with the audio discarded and snapshots it for reuse.
 static bool tts_engine_codec_admit(TtsEngine * e, TtsSlot * s) {
     PipelineTTS *   pt = e->pt;
-    PipelineCodec * pc = &pt->codec;
     const int       K  = pt->num_code_groups;
     if (e->codec_pending_n > 0 && !tts_engine_codec_flush(e)) {
         return false;
     }
-    const int set = e->codec_M;
-    if (s->ref_codes_ptr != NULL) {
-        Timer          t_seed;
-        const uint64_t key = pipeline_codec_ref_key(s->ref_codes_ptr, K, s->ref_codes_T);
-        if (!pipeline_codec_stream_restore(pc, key, set)) {
-            const int staging = pt->max_batch;
-            if (!pipeline_codec_stream_reset(pc, staging)) {
-                return false;
-            }
-            std::vector<int32_t> chunk((size_t) (1 << (CODEC_STREAM_CLASSES - 1)) * (size_t) K);
-            int                  t0 = 0;
-            while (t0 < s->ref_codes_T) {
-                int T = 1 << (CODEC_STREAM_CLASSES - 1);
-                while (T > s->ref_codes_T - t0) {
-                    T >>= 1;
-                }
-                for (int k = 0; k < K; k++) {
-                    for (int t = 0; t < T; t++) {
-                        chunk[(size_t) k * (size_t) T + (size_t) t] =
-                            s->ref_codes_ptr[(size_t) k * (size_t) s->ref_codes_T + (size_t) (t0 + t)];
-                    }
-                }
-                if (!pipeline_codec_decode_stream(pc, chunk.data(), T, NULL)) {
-                    return false;
-                }
-                t0 += T;
-            }
-            if (!pipeline_codec_stream_snapshot(pc, key, staging) ||
-                !pipeline_codec_stream_copy_set(pc, staging, set)) {
-                return false;
-            }
-        }
-        s->perf.codec_ms += t_seed.ms();
-    } else if (!pipeline_codec_stream_reset(pc, set)) {
+    if (!e->codec_worker->barrier()) {
+        qt_set_error("codec worker failed before stream lane admission");
         return false;
     }
+    const int set = e->codec_M;
+    Timer t_seed;
+    const int32_t * ref_codes = s->ref_codes_ptr;
+    const int ref_T = s->ref_codes_T;
+    const uint64_t key = ref_codes ? pipeline_codec_ref_key(ref_codes, K, ref_T) : 0;
+    if (!e->codec_worker->call([=](PipelineCodec * codec) {
+            if (!ref_codes) return pipeline_codec_stream_reset(codec, set);
+            if (pipeline_codec_stream_restore(codec, key, set)) return true;
+            const int staging = pt->max_batch;
+            if (!pipeline_codec_stream_reset(codec, staging)) return false;
+            std::vector<int32_t> chunk((size_t) (1 << (CODEC_STREAM_CLASSES - 1)) * (size_t) K);
+            for (int t0 = 0; t0 < ref_T;) {
+                int T = 1 << (CODEC_STREAM_CLASSES - 1);
+                while (T > ref_T - t0) T >>= 1;
+                for (int k = 0; k < K; ++k)
+                    for (int t = 0; t < T; ++t)
+                        chunk[(size_t) k * (size_t) T + (size_t) t] = ref_codes[(size_t) k * (size_t) ref_T + (size_t) (t0 + t)];
+                if (!pipeline_codec_decode_stream(codec, chunk.data(), T, NULL)) return false;
+                t0 += T;
+            }
+            return pipeline_codec_stream_snapshot(codec, key, staging) &&
+                   pipeline_codec_stream_copy_set(codec, staging, set);
+        })) {
+        qt_set_error("codec worker failed while admitting stream lane");
+        return false;
+    }
+    if (ref_codes) s->perf.codec_ms += t_seed.ms();
     s->codec_set       = set;
     e->codec_M         = set + 1;
     e->codec_target    = 1;
@@ -836,6 +1036,8 @@ bool tts_engine_admit(TtsEngine * e, TtsJob * job) {
     s.has_frame        = false;
     s.streaming        = (params->on_chunk != NULL);
     s.codec_set        = -1;
+    s.codec_cancelled  = std::make_shared<std::atomic<bool>>(false);
+    s.codec_async_ms   = std::make_shared<double>(0.0);
     s.finished         = false;
     s.fin_status       = QT_STATUS_OK;
     s.perf             = {};
@@ -866,8 +1068,11 @@ bool tts_engine_admit(TtsEngine * e, TtsJob * job) {
             return tts_admit_fail(job, QT_STATUS_INVALID_PARAMS);
         }
         int aligned_T     = (params->ref_n_samples / TOKENIZER_HOP_LENGTH) * TOKENIZER_HOP_LENGTH;
-        s.ref_codes_store = pipeline_codec_encode(&pt->codec, params->ref_audio_24k, aligned_T, params->dump_dir);
-        if (s.ref_codes_store.empty()) {
+        const bool encoded = e->codec_worker->call([&](PipelineCodec * codec) {
+            s.ref_codes_store = pipeline_codec_encode(codec, params->ref_audio_24k, aligned_T, params->dump_dir);
+            return !s.ref_codes_store.empty();
+        });
+        if (!encoded) {
             qt_set_error("pipeline_tts_synthesize: pipeline_codec_encode returned empty codes");
             qt_log(QT_LOG_ERROR, "[Pipeline] pipeline_codec_encode returned empty codes");
             e->slots.pop_back();
@@ -965,6 +1170,7 @@ static void tts_slot_complete(TtsEngine * e, TtsSlot & s) {
     TtsJob *                     job    = s.job;
     const struct qt_tts_params * params = job->params;
     qt_status                    st     = s.fin_status;
+    if (s.codec_async_ms) s.perf.codec_ms += *s.codec_async_ms;
 
     if (st == QT_STATUS_OK) {
         qt_log(QT_LOG_INFO, "[Pipeline] Generation done : %zu frames", s.all_codes.size());
@@ -1044,10 +1250,14 @@ static void tts_slot_complete(TtsEngine * e, TtsSlot & s) {
                 }
             }
             Timer              t_codec;
-            std::vector<float> audio =
-                codec_chunked_decode(&pt->codec, codes_kt.data(), num_codebooks, T_dec, chunk_frames, left_ctx_frames);
+            std::vector<float> audio;
+            const bool decoded = e->codec_worker->call([&](PipelineCodec * codec) {
+                audio = codec_chunked_decode(codec, codes_kt.data(), num_codebooks, T_dec, chunk_frames,
+                                             left_ctx_frames);
+                return !audio.empty();
+            });
             s.perf.codec_ms += t_codec.ms();
-            if (audio.empty()) {
+            if (!decoded || audio.empty()) {
                 qt_set_error("pipeline_tts_synthesize: codec decode returned no audio");
                 qt_log(QT_LOG_ERROR, "[Pipeline] codec decode returned no audio");
                 st = QT_STATUS_GENERATE_FAILED;
@@ -1114,9 +1324,16 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
         }
         TalkerForwardOutput fw;
         Timer               t_talker;
-        if (!talker_forward_decode(&pt->talker, &pt->talker_kv, pt->sched, pt->talker_decode_graphs,
+        const uint64_t talker_start_us = pipeline_monotonic_us();
+        const bool talker_ok = talker_forward_decode(&pt->talker, &pt->talker_kv, pt->bp, pt->talker_decode_graphs,
                                    pt->hidden_bridge, ids.data(), pt->code_predictor.codec_embedding.data(), n_acoustic,
-                                   overlays.data(), N_dec, pt->use_flash_attn, pt->clamp_fp16, any_dump, &fw)) {
+                                   overlays.data(), N_dec, pt->use_flash_attn, pt->clamp_fp16, any_dump, &fw);
+        const uint64_t talker_end_us = pipeline_monotonic_us();
+        qt_log(QT_LOG_INFO, "[Timeline] talker_decode phase=start us=%llu lanes=%d",
+               (unsigned long long) talker_start_us, N_dec);
+        qt_log(QT_LOG_INFO, "[Timeline] talker_decode phase=end us=%llu ok=%d",
+               (unsigned long long) talker_end_us, talker_ok ? 1 : 0);
+        if (!talker_ok) {
             qt_set_error("pipeline_tts_synthesize: talker decode failed");
             for (TtsSlot & s : e->slots) {
                 s.finished   = true;
@@ -1159,8 +1376,10 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
         // Cooperative cancellation, polled at every step. Granularity is
         // one AR frame = 1 / 12.5 Hz ~ 83 ms of audio, which is well
         // below any reasonable UX cancel latency target.
-        if (p->cancel && p->cancel(p->cancel_user_data)) {
+        if ((p->cancel && p->cancel(p->cancel_user_data)) ||
+            (s.codec_cancelled && s.codec_cancelled->load())) {
             qt_log(QT_LOG_INFO, "[Pipeline] cancelled at step %d (slot %d)", s.step, i);
+            if (s.codec_cancelled) s.codec_cancelled->store(true);
             s.finished   = true;
             s.fin_status = QT_STATUS_CANCELLED;
             continue;
@@ -1265,7 +1484,7 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
             }
             Timer t_pred;
             bool  pred_ok =
-                code_predictor_frame_step(&pt->code_predictor, pt->sched, &gs.frame, &gs.sampler, c0s.data(), N,
+                code_predictor_frame_step(&pt->code_predictor, gs.sched, &gs.frame, &gs.sampler, c0s.data(), N,
                                           temps.data(), seeds.data(), subseqs.data(), cp_dump, &cp);
             if (!pred_ok) {
                 for (TtsSlot & s : e->slots) {
@@ -1404,7 +1623,7 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
                 ok = tts_engine_codec_flush(e);
             } else if (e->codec_pending_n >= e->codec_target) {
                 ok = tts_engine_codec_flush(e);
-                if (ok && e->codec_target < (1 << (CODEC_STREAM_CLASSES - 1))) {
+                if (ok && e->codec_target < pt->stream_frame_cap) {
                     e->codec_target <<= 1;
                 }
             }
@@ -1415,6 +1634,17 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
             for (TtsSlot & s : e->slots) {
                 if (s.codec_set >= 0) {
                     s.finished   = true;
+                    s.fin_status = QT_STATUS_GENERATE_FAILED;
+                }
+            }
+        }
+        // A lane may only be retired or compacted after all earlier work
+        // touching its codec set and callbacks has completed.
+        if (any_finish && !e->codec_worker->barrier()) {
+            qt_set_error("pipeline_tts_synthesize: asynchronous streaming codec work failed");
+            for (TtsSlot & s : e->slots) {
+                if (s.codec_set >= 0 && s.fin_status == QT_STATUS_OK) {
+                    s.finished = true;
                     s.fin_status = QT_STATUS_GENERATE_FAILED;
                 }
             }
@@ -1437,7 +1667,13 @@ void tts_engine_step(TtsEngine * e, std::vector<TtsJob *> * retired) {
             TtsSlot & dead  = e->slots[(size_t) i];
             const int freed = dead.codec_set;
             const int tail  = e->codec_M - 1;
-            pipeline_codec_stream_copy_set(&pt->codec, tail, freed);
+            const bool copied = e->codec_worker->call([tail, freed](PipelineCodec * codec) {
+                return pipeline_codec_stream_copy_set(codec, tail, freed);
+            });
+            if (!copied) {
+                e->slots[(size_t) i].job->status = QT_STATUS_GENERATE_FAILED;
+                e->slots[(size_t) i].job->error = "codec worker failed while retiring stream lane";
+            }
             for (TtsSlot & o : e->slots) {
                 if (o.codec_set == tail) {
                     o.codec_set = freed;

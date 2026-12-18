@@ -25,6 +25,7 @@
 #include "talker-weights.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -99,12 +100,17 @@ struct PromptCache {
 // gallocr pools.
 struct CodePredGraphSet {
     CodePredGraph         frame;  // prefill and every acoustic step in one cgraph
+    ggml_backend_sched_t  sched = nullptr;
     SamplerInputs         sampler;
     struct ggml_context * sampler_ctx = nullptr;
     ggml_backend_buffer_t sampler_buf = nullptr;
 };
 
 static inline void code_predictor_graph_set_free(CodePredGraphSet * s) {
+    if (s->sched) {
+        ggml_backend_sched_free(s->sched);
+        s->sched = nullptr;
+    }
     code_predictor_graph_free(&s->frame);
     if (s->sampler_buf) {
         ggml_backend_buffer_free(s->sampler_buf);
@@ -129,6 +135,7 @@ struct PipelineTTS {
     bool spk_enc_loaded;
 
     PipelineCodec codec;
+    std::shared_ptr<class CodecExecutor> codec_executor;
 
     std::string tokenizer_type;
     std::string model_size;
@@ -145,6 +152,7 @@ struct PipelineTTS {
     // is the warmup the decoder needs and derives from its own sliding
     // window at load.
     int codec_chunk_frames;
+    int stream_frame_cap;
     int codec_left_ctx_frames;
 
     CodecSpecials              codec_specials;
@@ -207,14 +215,18 @@ bool pipeline_tts_load(PipelineTTS * pt,
                        const char *  talker_gguf_path,
                        const char *  codec_gguf_path,
                        BackendPair   bp,
+                       BackendPair   codec_bp,
                        bool          use_fa,
                        bool          clamp_fp16,
                        int           max_batch,
-                       float         codec_chunk_sec);
+                       float         codec_chunk_sec,
+                       int           stream_frame_cap);
 
 void pipeline_tts_free(PipelineTTS * pt);
 
 struct BPETokenizer;
+
+void pipeline_tts_codec_executor_stop(PipelineTTS * pt);
 
 // Run the full TTS pipeline: prompt assembly, prefill, frame loop with
 // sampling, codec decode, fill qt_audio. Reads every knob (text,

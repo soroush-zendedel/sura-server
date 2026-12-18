@@ -8,10 +8,12 @@
 // contract holds. The graph always covers KV sets [0, N).
 
 #include "ggml.h"
+#include "backend.h"
 
 #include <vector>
 
 struct TalkerDecodeGraph {
+    ggml_backend_sched_t    sched   = nullptr;
     struct ggml_context *    ctx     = nullptr;
     struct ggml_cgraph *     gf      = nullptr;
     struct ggml_tensor *     ids_in  = nullptr;  // [(1 + n_acoustic) * N] i32, group major: g * N + slot
@@ -28,6 +30,10 @@ struct TalkerDecodeGraph {
 };
 
 static void talker_decode_graph_free(TalkerDecodeGraph * tg) {
+    if (tg->sched) {
+        ggml_backend_sched_free(tg->sched);
+        tg->sched = nullptr;
+    }
     if (tg->ctx) {
         ggml_free(tg->ctx);
         tg->ctx = nullptr;

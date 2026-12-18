@@ -58,6 +58,7 @@ static const int CODEC_STREAM_CLASSES = 4;
 // Lane m reads and writes stream state set m; the staging graphs bind
 // the single staging set instead (M = 1, set stream_sets - 1).
 struct CodecStreamGraph {
+    ggml_backend_sched_t sched  = nullptr;
     struct ggml_context * ctx    = nullptr;
     struct ggml_cgraph *  gf     = nullptr;
     struct ggml_tensor *  codes  = nullptr;  // [T, K, M] i32

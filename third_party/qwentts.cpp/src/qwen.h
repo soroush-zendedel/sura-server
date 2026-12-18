@@ -59,7 +59,7 @@ extern "C" {
 // git short hash + commit date string returned by qt_version(); for
 // binding compat checks, QT_ABI_VERSION is the only number that
 // matters.
-#define QT_ABI_VERSION 6
+#define QT_ABI_VERSION 8
 
 // Oldest struct layout this build addresses. A v3 or older
 // qt_tts_params places its trailing fields at offsets this build does
@@ -159,10 +159,20 @@ struct qt_init_params {
     float codec_chunk_sec;
 
     // Number of threads assigned to each CPU backend. A positive value is
-    // selected by the application and passed to ggml. Zero preserves the
-    // engine's automatic physical-core heuristic. This field was appended in
-    // ABI v6; callers using ABI v5 retain the automatic behavior.
+    // selected by the application and passed to ggml. Zero participates in
+    // automatic splitting of the process-visible physical CPU budget with
+    // cpu_codec_threads. This field was appended in ABI v6; callers using ABI
+    // v5 retain automatic allocation.
     int cpu_threads;
+
+    // Streaming decoder maximum chunk width: 1, 2, 4, or 8 frames.
+    // Zero retains the current 8-frame maximum. Added in ABI v7.
+    int cpu_stream_frames;
+
+    // Independent codec backend worker count; zero participates in automatic
+    // allocation of the process-visible physical CPU budget with cpu_threads.
+    // Positive values are explicit overrides. Added in ABI v8.
+    int cpu_codec_threads;
 };
 
 // Initialise to the standard defaults: both paths NULL (caller must set
@@ -333,12 +343,11 @@ struct qt_tts_params {
     // the streaming pipeline: audio chunks emit through on_chunk and
     // `out` stays empty on success. on_chunk NULL keeps the buffered
     // path. The last chunk on EOS or max_new flushes whatever frames
-    // remain. With qt_init_params.max_batch > 1 the callback runs on
-    // the internal batch worker thread, not the qt_synthesize caller
-    // thread: it must be safe there, must not call back into the
-    // qwen_* API, and a blocking body stalls every batched request, so
-    // hand the samples to the consumer thread through a queue instead
-    // of blocking.
+    // remain. The callback runs on the codec executor thread for both
+    // single-sequence and batched synthesis, not on the qt_synthesize
+    // caller. It must be thread safe, must not call back into qwen_*,
+    // and must return promptly because it stalls codec work for every
+    // active lane. Hand samples to the consumer through a bounded queue.
     qt_audio_chunk_cb on_chunk;
     void *            on_chunk_user_data;
 

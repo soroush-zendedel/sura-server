@@ -12,6 +12,7 @@
 // (resolved inside qt_synthesize), the utterance text is read from stdin.
 
 #include "audio-io.h"
+#include "ggml-backend.h"
 #include "qwen.h"
 #include "rvq-file.h"
 #include "utf8.h"
@@ -22,6 +23,7 @@
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #if defined(_WIN32)
@@ -54,6 +56,9 @@ static void print_usage(const char * prog) {
             "  --ref-text <path>       Transcript file for the reference (enables ICL clone mode)\n"
             "  --max-new <n>           Max new audio frames (default: 2048)\n"
             "  --threads <n>           CPU backend worker threads (default: automatic physical cores)\n"
+            "  --codec-threads <n>     Codec backend workers (default: inherit --threads)\n"
+            "  --backend <name>        Backend: cpu, blas, or mkl (requires an MKL-linked BLAS build)\n"
+            "  --stream-frames <n>     Streaming codec width cap: 1, 2, 4, or 8 (default: 8)\n"
             "  --codec-chunk-dur <f>   Codec decode chunk duration in seconds (default: 24.0)\n"
             "  --stream-by-line        Flush synthesis at each newline, one WAV header per line (-o '-')\n\n"
             "Sampling:\n"
@@ -88,6 +93,9 @@ struct Args {
     const char * format;
     int          max_new_tokens;
     int          cpu_threads;
+    int          codec_threads;
+    const char * backend;
+    int          stream_frames;
     int64_t      seed;
     bool         do_sample;
     float        temperature;
@@ -103,6 +111,77 @@ struct Args {
     bool         stream_by_line;
     float        codec_chunk_sec;
 };
+
+// The qwentts C ABI selects its backend from GGML_BACKEND during qt_init.
+// Keep that process-wide override scoped to initialization and restore the
+// caller's environment before synthesis begins.
+class ScopedBackendEnvironment {
+public:
+    explicit ScopedBackendEnvironment(const std::string & backend) {
+        const char * old_value = std::getenv("GGML_BACKEND");
+        had_old_value_ = old_value != nullptr;
+        if (had_old_value_) {
+            old_value_ = old_value;
+        }
+#if defined(_WIN32)
+        active_ = _putenv_s("GGML_BACKEND", backend.c_str()) == 0;
+#else
+        active_ = setenv("GGML_BACKEND", backend.c_str(), 1) == 0;
+#endif
+    }
+
+    ~ScopedBackendEnvironment() {
+        if (!active_) {
+            return;
+        }
+#if defined(_WIN32)
+        _putenv_s("GGML_BACKEND", had_old_value_ ? old_value_.c_str() : "");
+#else
+        if (had_old_value_) {
+            setenv("GGML_BACKEND", old_value_.c_str(), 1);
+        } else {
+            unsetenv("GGML_BACKEND");
+        }
+#endif
+    }
+
+    bool active() const { return active_; }
+
+private:
+    std::string old_value_;
+    bool had_old_value_ = false;
+    bool active_ = false;
+};
+
+static std::string select_backend(const Args & a, bool streaming, const char *& reason) {
+    if (a.backend) {
+        reason = "--backend";
+        if (std::strcmp(a.backend, "cpu") == 0) {
+            return "CPU";
+        }
+        if (std::strcmp(a.backend, "mkl") == 0) {
+            ggml_backend_load_all();
+            ggml_backend_dev_t blas_device = ggml_backend_dev_by_name("BLAS");
+            const char * description = blas_device ? ggml_backend_dev_description(blas_device) : nullptr;
+            if (!description || std::strcmp(description, "MKL") != 0) {
+                throw std::runtime_error("--backend mkl requires a qwen-tts build linked to Intel oneMKL");
+            }
+        }
+        return "BLAS";
+    }
+    const char * environment_backend = std::getenv("GGML_BACKEND");
+    if (environment_backend && environment_backend[0]) {
+        reason = "GGML_BACKEND";
+        return environment_backend;
+    }
+
+    reason = streaming ? "streaming default" : "buffered default";
+    if (streaming) {
+        return "CPU";
+    }
+    ggml_backend_load_all();
+    return ggml_backend_dev_by_name("BLAS") ? "BLAS" : "CPU";
+}
 
 // Read all of stdin into a string. Binary mode on Windows so UTF-16 input
 // survives CRLF translation, then normalised to UTF-8. Trims trailing
@@ -236,6 +315,25 @@ static bool parse_args(int argc, char ** argv, Args & a) {
                 fprintf(stderr, "[CLI] ERROR: --threads must be a positive integer\n");
                 return false;
             }
+        } else if (std::strcmp(arg, "--codec-threads") == 0 && i + 1 < argc) {
+            a.codec_threads = std::atoi(argv[++i]);
+            if (a.codec_threads <= 0) {
+                fprintf(stderr, "[CLI] ERROR: --codec-threads must be a positive integer\n");
+                return false;
+            }
+        } else if (std::strcmp(arg, "--backend") == 0 && i + 1 < argc) {
+            a.backend = argv[++i];
+            if (std::strcmp(a.backend, "cpu") != 0 && std::strcmp(a.backend, "blas") != 0 &&
+                std::strcmp(a.backend, "mkl") != 0) {
+                fprintf(stderr, "[CLI] ERROR: --backend must be 'cpu', 'blas', or 'mkl'\n");
+                return false;
+            }
+        } else if (std::strcmp(arg, "--stream-frames") == 0 && i + 1 < argc) {
+            a.stream_frames = std::atoi(argv[++i]);
+            if (a.stream_frames != 1 && a.stream_frames != 2 && a.stream_frames != 4 && a.stream_frames != 8) {
+                fprintf(stderr, "[CLI] ERROR: --stream-frames must be 1, 2, 4, or 8\n");
+                return false;
+            }
         } else if (std::strcmp(arg, "--seed") == 0 && i + 1 < argc) {
             a.seed = (int64_t) std::atoll(argv[++i]);
         } else if (std::strcmp(arg, "--greedy") == 0) {
@@ -279,6 +377,28 @@ static bool parse_args(int argc, char ** argv, Args & a) {
 }
 
 static int run(const Args & a) {
+    const char * out_path = a.out_wav ? a.out_wav : "out.wav";
+    const bool stream_to_stdout = (out_path[0] == '-' && out_path[1] == '\0');
+    const char * backend_reason = nullptr;
+    std::string selected_backend;
+    try {
+        selected_backend = select_backend(a, stream_to_stdout, backend_reason);
+    } catch (const std::runtime_error & error) {
+        fprintf(stderr, "[CLI] ERROR: %s\n", error.what());
+        return 1;
+    }
+    const char * backend_vendor = selected_backend == "BLAS" ? "unknown" : "CPU";
+    if (selected_backend == "BLAS") {
+        ggml_backend_load_all();
+        ggml_backend_dev_t blas_device = ggml_backend_dev_by_name("BLAS");
+        if (blas_device) {
+            backend_vendor = ggml_backend_dev_description(blas_device);
+        }
+    }
+    fprintf(stderr, "[CLI] backend=%s vendor=%s selection=%s codec_overlap=%s\n",
+            selected_backend.c_str(), backend_vendor, backend_reason ? backend_reason : "unknown",
+            stream_to_stdout ? "enabled" : "buffered mode (not used)");
+
     // Init the facade. The seven mode validations
     // (base / custom_voice / voice_design rules) and the BPE tokenizer
     // load live inside qt_init / qt_synthesize; the CLI just hands
@@ -290,11 +410,21 @@ static int run(const Args & a) {
     iparams.use_fa          = a.use_fa;
     iparams.clamp_fp16      = a.clamp_fp16;
     iparams.codec_chunk_sec = a.codec_chunk_sec;
+    iparams.cpu_stream_frames = a.stream_frames;
     if (a.cpu_threads > 0) {
         iparams.cpu_threads = a.cpu_threads;
     }
+    iparams.cpu_codec_threads = a.codec_threads;
 
-    qt_context * q = qt_init(&iparams);
+    qt_context * q = nullptr;
+    {
+        ScopedBackendEnvironment backend_environment(selected_backend);
+        if (!backend_environment.active()) {
+            fprintf(stderr, "[CLI] ERROR: could not set GGML_BACKEND for initialization\n");
+            return 1;
+        }
+        q = qt_init(&iparams);
+    }
     if (!q) {
         fprintf(stderr, "[CLI] ERROR: %s\n", qt_last_error());
         return 1;
@@ -377,8 +507,6 @@ static int run(const Args & a) {
     // on_chunk callback as the AR loop produces frames. Any other path
     // (or no -o) takes the buffered route so the file gets accurate
     // sizes in its header.
-    const char * out_path         = a.out_wav ? a.out_wav : "out.wav";
-    const bool   stream_to_stdout = (out_path[0] == '-' && out_path[1] == '\0');
     const bool   line_mode        = a.stream_by_line && stream_to_stdout;
 
     // Resolve utterance text: read stdin fully. Empty stdin triggers a
