@@ -116,6 +116,12 @@ runtime-core interfaces, not a ready-to-run server configuration. The
 standalone vendored `qwen-tts` CLI continues to select a backend through
 `GGML_BACKEND` directly.
 
+The transport-independent `ProtocolCore` is implemented in
+`include/sura-server/protocol_core.hpp`. Its C++ API and default bounds are
+documented in [protocol-core.md](protocol-core.md). It is not a JSON/WebSocket
+interface and does not yet invoke `NativeRuntime`; no network message format
+or server CLI options should be inferred from this internal component.
+
 The engine initialization ABI v8 and development `qwen-tts` CLI support a
 streaming decoder width cap. Use `--stream-frames 1`, `2`, `4`, or `8` with
 `-o -` to select the cap. This control only changes callback streaming; it

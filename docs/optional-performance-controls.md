@@ -15,14 +15,15 @@ its own worker pool. The intended behavior was to decode audio while the talker
 continued generating later frames, overlapping two parts of the work.
 
 ABI v8 adds `cpu_codec_threads` and a separate codec backend. The engine now
-has an initial bounded codec executor that owns codec operations and overlaps
-decode with later talker work. A zero thread setting allocates talker and codec
-workers from the process-visible physical CPU budget; positive values override
-that allocation and are logged if their sum exceeds the budget. Real-model
-checks have verified overlap, cancellation, backpressure, multi-lane retirement,
-and initial CPU/BLAS performance behavior. Deterministic failure/shutdown
-injection, CPU ID/cpuset reporting, and multi-request throughput remain open.
-This is not a server environment setting.
+has a bounded codec executor that owns codec operations and overlaps decode
+with later talker work. When both counts are zero, talker and codec workers
+split the detected process-visible physical-core/quota budget; positive
+overrides may exceed it. The engine does not report or pin the chosen CPU IDs,
+and the server has not yet implemented its own container-aware policy.
+Real-model checks cover overlap, cancellation, backpressure, and multi-lane
+retirement. Deterministic failure/shutdown injection, CPU-ID/cpuset reporting,
+quota validation, and multi-request throughput remain open. This is not a
+server environment setting.
 
 ## `cpu_stream_frames`
 

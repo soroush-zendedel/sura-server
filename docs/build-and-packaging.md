@@ -46,8 +46,9 @@ source code
 sura-server/
   CMakeLists.txt                 # top-level native runtime build
   src/runtime.cpp                # native qwentts runtime adapter
-  include/sura-server/           # runtime headers
-  tests/                         # protocol and native integration tests
+  src/protocol_core.cpp          # bounded transport-independent turn state
+  include/sura-server/           # runtime and protocol-core headers
+  tests/                         # focused protocol-core unit test
   third_party/qwentts.cpp/       # pinned Qwen inference source
     CMakeLists.txt
     src/                         # qwentts.cpp inference implementation

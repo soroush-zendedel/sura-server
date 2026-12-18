@@ -2,8 +2,10 @@
 
 **Status:** architecture and implementation source of truth. The native CMake
 runtime core now links the pinned inference engine and reads `SURA_BACKEND` for
-CPU/BLAS selection. The WebSocket service, process entry point, Docker runtime,
-and end-to-end acceptance checks remain to be implemented.
+CPU/BLAS selection. A transport-independent protocol core now implements
+readiness and bounded per-connection turn/text state. The WebSocket service,
+process entry point, inference integration, Docker runtime, and end-to-end
+acceptance checks remain to be implemented.
 
 ## Project layout
 
@@ -91,6 +93,8 @@ For source-reviewed performance opportunities and a recommended benchmark
 order, see [`docs/performance-review.md`](docs/performance-review.md).
 For implemented runtime environment settings and their current integration
 state, see [`docs/interface-reference.md`](docs/interface-reference.md).
+For the implemented transport-independent turn-state component and its
+current bounds, see [`docs/protocol-core.md`](docs/protocol-core.md).
 
 ## Runtime baseline and dependency chain
 
@@ -520,8 +524,11 @@ OpenBLAS results and comparison commands, see
 3. **Streaming/cancellation spike:** verify callback frame format, first-frame
    behavior, threading, and the strongest cancellation guarantee actually
    supported.
-4. **Protocol core:** implement bounded turn state, validation, concurrency,
-   readiness, and errors without Docker/network dependencies.
+4. **Protocol core — initial state component implemented:** bounded turn state,
+   validation, readiness, ID reuse rules, and cancellation-fence transition
+   exist without Docker/network dependencies. JSON validation, inference
+   integration, concurrent connection handling, stable wire errors, and
+   protocol acceptance remain open.
 5. **WebSocket service:** implement JSON controls, binary audio framing,
    disconnect handling, per-turn output fencing, and the observability module.
 6. **Asset operations:** implement model selection and explicit download,

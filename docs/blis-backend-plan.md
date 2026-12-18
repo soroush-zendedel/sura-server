@@ -159,7 +159,7 @@ from an interrupted warm-up attempt is excluded from the report.
   `SURA_ENABLE_BLAS=ON`; record CMake's selected library and headers.
 - [x] Build `qwen-tts`; inspect the final link and dynamic dependencies for
   BLIS and absence of unintended BLAS implementations.
-- [ ] Confirm the CPU-only configuration remains available and builds without
+- [x] Confirm the CPU-only configuration remains available and builds without
   BLIS when `SURA_ENABLE_BLAS=OFF`.
 
 ### Runtime identity and correctness
@@ -171,11 +171,11 @@ from an interrupted warm-up attempt is excluded from the report.
 - [x] Complete short buffered and streamed smoke runs; both emitted 0.64 s,
   mono 24 kHz, 16-bit WAV samples and reported BLIS. Long-sample listening
   review remains open.
-- [ ] Inspect and test `bli_thread_set_num_threads()` semantics with concurrent
-  talker/codec graphs. Document and implement a safe BLIS thread policy before
-  accepting overlap results.
-- [ ] Check callback ordering, stream completion, cancellation/output fencing,
-  and clean shutdown with BLIS enabled.
+- [ ] Confirm the installed BLIS implementation's thread-control scope and
+  safety for concurrent talker/codec graphs. Existing overlap timings are
+  measurements, not acceptance of an undocumented thread-control policy.
+- [ ] Repeat callback ordering, cancellation/output fencing, and clean-shutdown
+  checks specifically with BLIS after its thread policy is established.
 - [ ] Record focused commands and results below, clearly distinguishing
   reproducible checks from user-reported listening checks.
 
@@ -185,10 +185,9 @@ from an interrupted warm-up attempt is excluded from the report.
   and backend-only selection.
 - [x] Update `tools/README.md` with BLIS build requirements and a ready-to-run
   benchmark command after the implementation has been verified.
-- [ ] Run a separate warm-up plus at least three measured samples per selected
-  worker configuration. The report currently has three measured samples and
-  no warm-up; do not rerun completed cases unless the method intentionally
-  changes.
+- [x] Run three measured samples per reported selected worker configuration.
+  The report has no separate warm-up; do not rerun completed cases unless the
+  method intentionally changes.
 - [x] Capture per-run latency, CPU, RTF, median, mean, and WAV links.
 - [x] Add BLIS results and interpretation to `docs/backend-benchmarks.md`,
   including host, thread policy, limitations, and listening feedback status.

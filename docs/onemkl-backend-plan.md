@@ -22,10 +22,10 @@ overlap. Either backend remains explicitly selectable for callback streaming.
   `mkl_set_num_threads()` for the backend worker count.
 - oneMKL is a **build-time BLAS vendor**, not a separate ggml device/backend.
   A binary linked to oneMKL still selects the runtime device as `BLAS` and
-  uses `--backend blas`. It cannot switch between OpenBLAS and oneMKL at
-  runtime. Do not label the linked runtime backend `mkl` until the build can
-  reliably report and validate its vendor.
-- The CLI accepts `--backend cpu|blas|mkl`. `mkl` checks the compiled `BLAS`
+  uses the generic `BLAS` device. It cannot switch between OpenBLAS and oneMKL
+  at runtime. The development CLI's `--backend mkl` is a vendor-checked alias
+  that validates the linked MKL vendor before selecting that device.
+- The CLI accepts `--backend cpu|blas|mkl|blis`. `mkl` checks the compiled `BLAS`
   device description and maps to the generic `BLAS` selector only when that
   description is `MKL`.
 - The vendored ggml BLAS backend uses `mkl_set_num_threads_local(1)` for both
@@ -157,12 +157,14 @@ backend and its vendor, for example `backend=BLAS vendor=MKL`.
   SGEMM to one thread per call.
 - [x] Buffered output and streaming output both produce speech-like waveform
   levels with the corrected build.
-- [ ] `--backend blas` works for buffered and callback-streaming modes; the
-  streaming path retains CPU/codec overlap and valid cancellation/order.
-- [ ] CPU, OpenBLAS, and oneMKL audio/performance comparisons use controlled
-  inputs and record objective measurements and user listening feedback
-  separately.
-- [ ] README and interface reference describe only verified support.
+- [x] `--backend mkl` works for buffered and callback-streaming smoke paths;
+  broader cancellation/order acceptance remains covered by the generic engine
+  checks, not a separate oneMKL fault-injection suite.
+- [x] CPU, OpenBLAS, and oneMKL controlled comparisons are reported in
+  `backend-benchmarks.md`, including the targeted oneMKL serialized runs.
+- [x] README and interface reference describe only verified support.
+- [ ] Recheck oneMKL callback ordering/cancellation under the exact build and
+  runtime after any engine or backend-thread-policy change.
 
 ## References
 

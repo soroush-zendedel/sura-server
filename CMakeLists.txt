@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(sura_server LANGUAGES C CXX)
 
+include(CTest)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -18,5 +20,15 @@ target_include_directories(sura-runtime
 )
 target_link_libraries(sura-runtime PUBLIC qwen-core)
 target_compile_features(sura-runtime PUBLIC cxx_std_17)
+
+add_library(sura-protocol-core STATIC src/protocol_core.cpp)
+target_include_directories(sura-protocol-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(sura-protocol-core PUBLIC cxx_std_17)
+
+if(BUILD_TESTING)
+    add_executable(test-protocol-core tests/test-protocol-core.cpp)
+    target_link_libraries(test-protocol-core PRIVATE sura-protocol-core)
+    add_test(NAME protocol-core COMMAND test-protocol-core)
+endif()
 
 message(STATUS "sura-server native runtime core enabled; WebSocket service is not implemented yet")

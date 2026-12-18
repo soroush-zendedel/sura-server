@@ -143,9 +143,9 @@ backpressure, and cancellation must be handled correctly by the server.
 
 ## What comes next
 
-The next implementation work is a local C++ `sura-server` executable around
-the verified engine API. It should load the model once, use the configured
-persona, expose a small testable turn path, and report useful performance and
-error information. Then implement bounded turn management and streaming before
-the network protocol. Docker is the final packaging phase after local behavior
-is tested. See the README's implementation phases for the complete plan.
+The transport-independent protocol core now supplies readiness and bounded
+turn/text state, but it is not connected to inference or a network listener.
+The next work is to integrate that core with `NativeRuntime`, define and
+validate the private WebSocket wire messages, then implement the local server
+process. Docker follows once local turn behavior is tested. See the README's
+implementation phases for the complete plan.

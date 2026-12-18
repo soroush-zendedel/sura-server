@@ -14,14 +14,14 @@ inventory is in [`qwentts-capabilities.md`](qwentts-capabilities.md).
 general RAM ceiling, validate server-sized requests, or enforce Docker resource
 budgets. The server and container must provide those controls.
 
-The engine now accepts an explicit CPU thread count through the appended ABI v6
-`qt_init_params.cpu_threads` field. A positive value goes to the ggml CPU
-backend. Zero auto-detects distinct physical cores from Linux affinity and
-topology, then caps that count by a visible cgroup v1/v2 CPU quota. If topology
-is unavailable it falls back to half the logical CPU count. The server can
-still override the count. The engine does not pin each worker to a physical CPU
-ID, so strict no-SMT placement requires deployment affinity or future worker
-affinity support.
+ABI v8 accepts separate talker and codec worker counts. When both are zero,
+the engine counts distinct physical cores in the Linux process affinity set,
+caps that budget by a visible cgroup v1/v2 CPU quota, and splits it between
+the two pools. Positive values override a side of the split and can
+oversubscribe the detected budget. If topology is unavailable, the engine
+falls back to half the logical CPU count. It does not report the selected CPU
+ID set or pin workers to those IDs; the server's required topology policy is
+still open.
 
 Some limits are tied to model correctness and fixed allocation. In particular,
 the talker KV cache has 4,096 positions, while each request supplies
@@ -34,9 +34,9 @@ capacity.
 
 | Resource | Engine behavior | What the server or deployment must do |
 |---|---|---|
-| CPU thread count | ABI v6 accepts a positive override; zero counts distinct physical cores in Linux affinity/topology and caps by visible cgroup quota. Fallback is `hardware_concurrency()/2`. | Default now selects the available physical-core worker count. Server can override and should log the selection. |
+| CPU thread count | ABI v8 automatic mode splits detected physical-core/quota budget between talker and codec. Positive values override a side of the split and can exceed the budget. | Server must validate and log the selected count and physical CPU set; neither server policy nor CPU-ID reporting is implemented yet. |
 | CPU placement | Automatic detection counts physical cores, but ggml worker-pool initialization retains default affinity; the API override changes count only. | Use Docker cpusets/host affinity to restrict placement when strict physical-core-only execution is required. A quota limits CPU time but does not pin workers. |
-| CPU quota awareness | qwentts now reads common cgroup v2 `cpu.max` and v1 quota/period files; nested/unusual cgroup layouts may not expose those standard paths. | Verify container behavior on supported deployment. A future server override can provide the effective count when detection is unavailable. |
+| CPU quota awareness | qwentts reads common cgroup v2 `cpu.max` and v1 quota/period files; nested/unusual cgroup layouts may not expose those standard paths. | Verify supported container layouts and implement server-owned budget validation before release. |
 | Model RAM | Model tensors are allocated through ggml backend buffers; there is no engine `max_ram` parameter or application-level memory budget. | Set Docker memory limits, report allocation failures clearly, and avoid loading duplicate contexts. |
 | Runtime work memory | Graph arenas, scheduler buffers, codec state, KV caches, and temporary tensors are allocated during init and synthesis. No single global memory budget was found. | Estimate peak memory for the chosen model, context, batch, and output mode; verify under the intended Docker limit. |
 | Context length | `pipeline_tts_load()` allocates the talker KV cache for 4,096 positions. Prefill/decode paths reject work beyond the cache. | Bound text and generated token budgets so prompt plus generation fits. Treat increasing context as an engine change, not an `.env` tweak. |

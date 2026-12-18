@@ -46,7 +46,7 @@ Initialization settings in `qt_init_params`:
 | `talker_path`, `codec_path` | Required GGUF paths | Natural server startup configuration. |
 | `max_batch` | `0` or `1` selects single-sequence mode; values above one start an internal batching worker | Batch mode queues calls internally without a documented queue bound. Server admission must be bounded before calling it. Start with `1` unless batching is separately justified and measured. |
 | `codec_chunk_sec` | Chunk size for buffered codec decode; default is 24 seconds | Streaming has its own chunk behavior and ignores this setting. Smaller buffered chunks trade memory for repeated context decode and can change output slightly. |
-| `cpu_threads` | ABI v6 setting: positive values explicitly choose the thread count used by the CPU backend; zero selects the engine's automatic fallback | `sura-server` can now select this from its own physical-core/container policy. The fallback remains the old logical-CPU-halving heuristic for CLI and older callers. |
+| `cpu_threads` | ABI v6 setting: positive values explicitly choose the talker CPU worker count; zero participates in the ABI v8 talker/codec split from the detected CPU budget | The server adapter can pass an explicit count, but server-owned topology selection and CPU-ID reporting are not implemented. |
 | `use_fa` | Enables fused flash attention when a GPU backend exists | CPU path uses the F32 manual attention path; this is not a useful CPU tuning knob. |
 | `clamp_fp16` | Adds FP16-range clamps for GPU numerical handling | GPU-specific; keep disabled for this CPU-only service. |
 
@@ -138,20 +138,21 @@ total generation time, frame count, audio duration, and RTF. These detailed
 timings are useful for benchmarks. Production server logs should summarize a
 turn rather than copy every low-level CLI/engine line.
 
-The engine now exposes `cpu_threads` at the end of `qt_init_params` in ABI v6.
-A positive value is passed directly to the CPU backend. Zero now auto-detects
-distinct physical cores from the Linux process affinity set and CPU topology,
-then caps the worker count by a visible cgroup v2/v1 CPU quota. If topology is
-unavailable, it falls back to `std::thread::hardware_concurrency() / 2`, with
-a minimum of one. Existing ABI v5 callers remain accepted and use this
-automatic selection. The engine sets a worker count; it does not pin each
-worker to a selected CPU ID, so strict no-SMT placement still depends on
-process/container affinity and OS scheduling.
+The engine now exposes `cpu_threads` (ABI v6) and `cpu_codec_threads` (ABI v8).
+When both are zero, it detects distinct physical cores in the Linux process
+affinity set, caps that budget by a visible cgroup v1/v2 quota, and splits the
+result between talker and codec workers. A positive value overrides one side
+of that split; if both are positive, their sum may exceed the detected budget
+and the engine logs a warning. If topology detection fails, it falls back to
+half the logical CPU count. Existing older ABI callers remain accepted. The
+engine chooses worker counts but does not report the selected CPU ID set or pin
+workers to those IDs. This is not yet the server's required topology policy.
 
-The local runtime check still logged six threads on a host with six physical
-cores and 12 logical CPUs. That confirms the detected count on this host, not
-that every operation saturates all six cores. The server may override the
-count through ABI v6 after applying its own validated policy.
+The local runtime checks logged selected talker and codec counts. These confirm
+the automatic split on the tested host, not CPU placement or behavior under
+all nested container quota/cpuset layouts. The server may override both counts
+through the native adapter, but has not yet implemented its own validated
+topology policy.
 
 Other fixed values found in the implementation are not general CPU-thread
 limits. For example, the talker KV cache is currently allocated for 4,096
@@ -178,7 +179,7 @@ requests before they exceed the engine's supported capacity.
 
 | Resource or behavior | Current engine behavior | Server implication |
 |---|---|---|
-| CPU worker count | ABI v6 `cpu_threads` now accepts an explicit positive count. Zero uses the legacy half-of-logical-CPUs heuristic. | Server must calculate physical cores available under affinity/cgroup policy and pass the result. The engine does not discover physical topology or enforce Docker quota. |
+| CPU worker count | ABI v8 zero settings split the detected process-visible physical-core/quota budget between talker and codec; positive counts override a side of the split. | The server still needs to validate/report its chosen physical CPU set and effective budget. Explicit overrides can oversubscribe. |
 | CPU affinity | ggml creates its worker pool with default affinity; `cpu_threads` sets count, not a CPU-ID mask. | Docker cpusets/affinity should constrain where workers run. If exact physical-core placement matters, server/deployment must provide that cpuset; the thread-count override alone cannot pin workers. |
 | Memory ceiling | No engine-level RAM budget or allocation ceiling was found. ggml allocates model weights, KV caches, graph/work buffers, and generated audio through backend/system allocation. Allocation failures become load/generation errors where caught. | Docker memory limits are the outer guard. Server should report OOM distinctly, avoid concurrent context duplication, bound requests and generated audio, and estimate memory per model/batch setting. |
 | Model contexts | Every `qt_context` owns its backend pair, weights/runtime state, tokenizer, and caches. Separate contexts can run concurrently but duplicate substantial memory. | Load one context for the normal single-model service. Do not create a context per connection or turn. |

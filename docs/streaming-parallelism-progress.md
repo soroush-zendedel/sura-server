@@ -233,8 +233,8 @@ RTF and CPU results above.
 
 ## CLI backend policy
 
-The standalone `qwen-tts` CLI now accepts `--backend cpu|blas|mkl`. If the option
-and a non-empty legacy `GGML_BACKEND` override are both absent, buffered WAV
+The standalone `qwen-tts` CLI accepts `--backend cpu|blas|mkl|blis`. If the
+option and a non-empty legacy `GGML_BACKEND` override are both absent, buffered WAV
 output selects BLAS when available (CPU otherwise), while callback streaming
 to `-o -` selects CPU. `--backend` overrides `GGML_BACKEND`; the selected
 environment value is scoped to native model initialization and then restored.

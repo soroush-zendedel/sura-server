@@ -19,12 +19,19 @@ project requirements and acceptance criteria remain authoritative in the
 - Enough memory for the model and its runtime. Each measured repetition starts
   a separate CLI process and loads the models again.
 
-For Ubuntu 24.04, install the BLIS pthread development package with:
+For Ubuntu/Debian, install the optional native backend development package
+you intend to link:
 
 ```bash
 sudo apt update
-sudo apt install libblis-pthread-dev
+sudo apt install libopenblas-dev  # OpenBLAS
+sudo apt install libblis-pthread-dev  # BLIS, Ubuntu 24.04 package
 ```
+
+For Intel oneMKL, use the [oneMKL installation instructions](../docs/onemkl-backend-plan.md#installation-and-activation)
+and activate oneAPI in the shell before configuring and running its binary.
+The OpenBLAS, BLIS, and oneMKL variants are separate build trees; a binary
+uses the BLAS vendor it was linked against.
 
 Ubuntu's package does not provide `blis.pc`; verify the package's header and
 library locations and pass the header directory to CMake as shown below.
@@ -89,9 +96,10 @@ python3 tools/streaming-benchmark.py \
 ```
 
 Supported stream widths are `1`, `2`, `4`, and `8`. Supported explicit
-backend selectors are `cpu`, `blas`, and `mkl`; the selected backend must exist
-in the supplied executable. Leave out `--backend` to use the executable's
-default. `--threads` controls talker workers and `--codec-threads` controls
+backend selectors are `cpu`, `blas`, `mkl`, and `blis`; the selected backend
+must exist in the supplied executable, and `mkl`/`blis` additionally verify
+the linked BLAS vendor. Leave out `--backend` to use the executable's default.
+`--threads` controls talker workers and `--codec-threads` controls
 codec workers. Both default to zero (engine default) when omitted.
 
 To measure the serialized codec path with a CPU executable, add
