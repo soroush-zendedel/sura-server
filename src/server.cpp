@@ -1,5 +1,6 @@
 #include "sura-server/protocol_core.hpp"
 #include "sura-server/runtime.hpp"
+#include "sha256.hpp"
 
 #include <boost/asio.hpp>
 #include <boost/asio/strand.hpp>
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <condition_variable>
 #include <csignal>
@@ -17,13 +19,18 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <sstream>
+#include <set>
+#include <sys/stat.h>
 #include <thread>
 #include <vector>
 
@@ -41,8 +48,11 @@ constexpr std::size_t kMaxConnections = 32;
 constexpr std::size_t kMaxMessageBytes = 64 * 1024;
 constexpr std::size_t kDefaultMaxQueuedAudioBytes = 1024 * 1024;
 constexpr std::size_t kMaxQueuedControlBytes = 64 * 1024;
+constexpr std::size_t kMaxDebugTurnTextBytes = 1024 * 1024;
+constexpr std::size_t kMaxDebugTextDeltaBytes = 4096;
 constexpr int kSocketSendBufferBytes = 16 * 1024;
 constexpr char kSubprotocol[] = "sura.tts.v1";
+constexpr char kDebugSubprotocol[] = "sura.debug.v1";
 volatile std::sig_atomic_t stop_requested = 0;
 
 void request_stop(int) { stop_requested = 1; }
@@ -51,6 +61,9 @@ struct ServerConfig {
     std::string talker;
     std::string codec;
     std::string reference_wav;
+    std::string models_dir = "/app/models";
+    std::string personas_dir = "/app/personas";
+    std::string cache_dir = "cache/conditioning";
     std::string persona_id = "default";
     std::string bind_address = "127.0.0.1";
     unsigned short port = 1129;
@@ -62,23 +75,347 @@ struct ServerConfig {
     unsigned websocket_idle_timeout_seconds = 300;
 };
 
+bool resolve_default_model_pair(ServerConfig & config) {
+    const std::string talker_name = "qwen-talker-0.6b-base-Q4_K_M.gguf";
+    const std::string codec_name = "qwen-tokenizer-12hz-Q4_K_M.gguf";
+    std::vector<std::filesystem::path> roots{config.models_dir};
+    if (config.models_dir == "/app/models") {
+        roots.emplace_back("models");
+        roots.emplace_back("../../models");
+    }
+    for (const auto & root : roots) {
+        const std::vector<std::filesystem::path> dirs{root, root / "Qwen3-TTS-0.6B-GGUF"};
+        for (const auto & dir : dirs) {
+            const auto talker = dir / talker_name;
+            const auto codec = dir / codec_name;
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(talker, ec) && !ec &&
+                std::filesystem::is_regular_file(codec, ec) && !ec) {
+                config.talker = talker.string();
+                config.codec = codec.string();
+                std::cerr << "sura-server selected a compatible local model pair\n";
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 struct SharedServer {
     NativeRuntime runtime;
-    std::vector<float> reference_audio;
-    std::string persona_id;
+    struct VoiceProfile {
+        std::string wav_path;
+        std::string persona_id;
+        std::string profile_id;
+        std::vector<float> audio;
+        std::string transcript;
+        VoiceConditioning conditioning;
+    };
+    std::map<std::string, std::map<std::string, std::shared_ptr<VoiceProfile>>> personas;
+    std::set<std::string> emotion_catalog;
+    mutable std::mutex assets_mutex;
+    std::string default_persona_id = "default";
+    std::string models_search_directory;
+    std::string personas_directory;
+    std::string talker_path;
+    std::string codec_path;
+    std::string reference_wav_override;
+    std::string cache_dir = "cache/conditioning";
     std::string startup_error;
     bool ready = false;
+    std::string backend = "cpu";
+    int talker_threads = 0;
+    int codec_threads = 0;
+    int stream_frames = 0;
     std::size_t max_queued_audio_bytes = kDefaultMaxQueuedAudioBytes;
     unsigned websocket_idle_timeout_seconds = 300;
     CoreLimits limits;
     std::shared_ptr<InferenceAdmission> admission = std::make_shared<InferenceAdmission>();
     std::atomic<std::size_t> connections{0};
     std::atomic<std::size_t> active_workers{0};
+    std::atomic<bool> cache_refreshing{false};
+    mutable std::mutex cache_status_mutex;
+    std::string cache_refresh_state = "idle";
+    std::string cache_refresh_job_id;
+    std::string cache_refresh_error;
+    std::size_t cache_refresh_total = 0;
+    std::size_t cache_refresh_completed = 0;
+    std::uint64_t cache_refresh_sequence = 0;
+    std::thread cache_refresh_thread;
+    struct DebugTurn {
+        bool active = false;
+        bool text_capture_incomplete = false;
+        std::string turn_id;
+        std::string persona_id;
+        std::string emotion_id;
+        std::string effective_persona_id;
+        std::string effective_emotion_id;
+        std::string phase = "idle";
+        std::string text;
+        std::string current_segment;
+        std::size_t audio_chunks = 0;
+        std::size_t audio_samples = 0;
+        std::size_t turn_text_bytes = 0;
+        std::optional<double> first_audio_ms;
+        std::chrono::steady_clock::time_point started_at{};
+        double elapsed_ms = 0;
+    } debug_turn;
+    mutable std::mutex debug_mutex;
+    std::size_t debug_observers = 0;
+
+    ~SharedServer() {
+        if (cache_refresh_thread.joinable()) cache_refresh_thread.join();
+    }
 };
+
+void debug_begin_turn(SharedServer & server, const std::string & turn_id,
+                      const std::string & persona_id, const std::string & emotion_id,
+                      const std::string & effective_persona_id,
+                      const std::string & effective_emotion_id) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    state = {};
+    state.active = true;
+    state.turn_id = turn_id;
+    state.persona_id = persona_id;
+    state.emotion_id = emotion_id;
+    state.effective_persona_id = effective_persona_id;
+    state.effective_emotion_id = effective_emotion_id;
+    state.phase = "waiting_for_text";
+    state.started_at = std::chrono::steady_clock::now();
+}
+
+void debug_add_text(SharedServer & server, const std::string & turn_id, const std::string & text) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    if (!state.active || state.turn_id != turn_id) return;
+    state.turn_text_bytes += text.size();
+    if (server.debug_observers == 0) return;
+    const auto remaining = kMaxDebugTurnTextBytes - std::min(state.text.size(), kMaxDebugTurnTextBytes);
+    state.text.append(text.data(), std::min(text.size(), remaining));
+}
+
+void debug_set_phase(SharedServer & server, const std::string & turn_id, const std::string & phase) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    if (server.debug_turn.turn_id == turn_id) {
+        server.debug_turn.phase = phase;
+        if (phase != "generating_audio") server.debug_turn.current_segment.clear();
+    }
+}
+
+void debug_set_segment(SharedServer & server, const std::string & turn_id, const std::string & segment) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    if (state.turn_id != turn_id) return;
+    state.phase = "generating_audio";
+    if (server.debug_observers != 0) state.current_segment = segment;
+}
+
+void debug_add_audio(SharedServer & server, const std::string & turn_id, int sample_count) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    if (server.debug_observers == 0 || !state.active || state.turn_id != turn_id) return;
+    const auto now = std::chrono::steady_clock::now();
+    const double elapsed = std::chrono::duration<double, std::milli>(now - state.started_at).count();
+    if (!state.first_audio_ms) state.first_audio_ms = elapsed;
+    ++state.audio_chunks;
+    state.audio_samples += static_cast<std::size_t>(std::max(sample_count, 0));
+    state.elapsed_ms = elapsed;
+}
+
+void debug_finish_turn(SharedServer & server, const std::string & turn_id, const std::string & phase) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    if (state.turn_id != turn_id) return;
+    state.active = false;
+    state.phase = phase;
+    state.elapsed_ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - state.started_at).count();
+    if (server.debug_observers == 0) state.text.clear();
+    if (server.debug_observers == 0) state.current_segment.clear();
+}
+
+void debug_add_observer(SharedServer & server) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    if (server.debug_observers++ == 0 && server.debug_turn.active) {
+        server.debug_turn.text_capture_incomplete =
+            server.debug_turn.turn_text_bytes != 0 || server.debug_turn.audio_samples != 0;
+        server.debug_turn.text.clear();
+        server.debug_turn.current_segment.clear();
+        server.debug_turn.audio_chunks = 0;
+        server.debug_turn.audio_samples = 0;
+        server.debug_turn.first_audio_ms.reset();
+    }
+}
+
+void debug_remove_observer(SharedServer & server) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    if (server.debug_observers != 0 && --server.debug_observers == 0) {
+        server.debug_turn.text.clear();
+        server.debug_turn.current_segment.clear();
+        server.debug_turn.audio_chunks = 0;
+        server.debug_turn.audio_samples = 0;
+        server.debug_turn.first_audio_ms.reset();
+    }
+}
+
+json::object debug_snapshot(SharedServer & server, std::size_t & text_cursor) {
+    std::lock_guard<std::mutex> lock(server.debug_mutex);
+    auto & state = server.debug_turn;
+    const auto begin = std::min(text_cursor, state.text.size());
+    auto end = std::min(state.text.size(), begin + kMaxDebugTextDeltaBytes);
+    if (end < state.text.size()) {
+        while (end > begin && (static_cast<unsigned char>(state.text[end]) & 0xc0) == 0x80) --end;
+    }
+    std::string delta = state.text.substr(begin, end - begin);
+    text_cursor = end;
+    json::value first_audio = state.first_audio_ms ? json::value(*state.first_audio_ms) : json::value(nullptr);
+    const double elapsed = state.active
+        ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - state.started_at).count()
+        : state.elapsed_ms;
+    std::string segment_preview;
+    if (state.current_segment.size() <= 4096) segment_preview = state.current_segment;
+    else {
+        std::size_t end = 4096;
+        while (end > 0 && (static_cast<unsigned char>(state.current_segment[end]) & 0xc0) == 0x80) --end;
+        segment_preview = state.current_segment.substr(0, end);
+    }
+    return json::object{{"type", "debug_status"}, {"active", state.active},
+                        {"turn_id", state.turn_id}, {"persona_id", state.persona_id},
+                        {"emotion_id", state.emotion_id},
+                        {"effective_persona_id", state.effective_persona_id},
+                        {"effective_emotion_id", state.effective_emotion_id},
+                        {"phase", state.phase}, {"current_segment_preview", std::move(segment_preview)},
+                        {"text_delta", std::move(delta)}, {"text_offset", text_cursor},
+                        {"text_total_bytes", state.turn_text_bytes},
+                        {"text_capture_incomplete", state.text_capture_incomplete},
+                        {"audio_chunks", state.audio_chunks}, {"audio_samples", state.audio_samples},
+                        {"first_audio_ms", std::move(first_audio)}, {"elapsed_ms", elapsed}};
+}
+
+json::object catalog_document(const SharedServer & server) {
+    std::lock_guard<std::mutex> lock(server.assets_mutex);
+    json::array emotions;
+    for (const auto & emotion : server.emotion_catalog) emotions.emplace_back(emotion);
+    json::array personas;
+    for (const auto & persona : server.personas) {
+        json::array profiles;
+        for (const auto & profile : persona.second) profiles.emplace_back(profile.first);
+        personas.emplace_back(json::object{{"persona_id", persona.first},
+                                           {"emotion_ids", std::move(profiles)}});
+    }
+    return json::object{{"type", "catalog"}, {"protocol_version", 1},
+                        {"ready", server.ready}, {"default_persona_id", server.default_persona_id},
+                        {"personas_directory", server.personas_directory},
+                        {"emotion_ids", std::move(emotions)}, {"personas", std::move(personas)},
+                        {"missing_profile_fallback", json::object{{"persona_id", server.default_persona_id},
+                                                                  {"emotion_id", "neutral"}}}};
+}
+
+json::object info_document(const SharedServer & server) {
+    auto thread_setting = [](int count) -> json::object {
+        return count == 0 ? json::object{{"mode", "automatic"}}
+                          : json::object{{"mode", "explicit"}, {"count", count}};
+    };
+    json::object endpoints;
+    endpoints["discovery"] = json::object{{"method", "GET"}, {"path", "/"}};
+    endpoints["info"] = json::object{{"method", "GET"}, {"path", "/v1/info"}};
+    endpoints["catalog"] = json::object{{"method", "GET"}, {"path", "/v1/catalog"}};
+    endpoints["models"] = json::object{{"method", "GET"}, {"path", "/v1/models"}};
+    endpoints["liveness"] = json::object{{"method", "GET"}, {"path", "/health/live"}};
+    endpoints["readiness"] = json::object{{"method", "GET"}, {"path", "/health/ready"}};
+    endpoints["cache_status"] = json::object{{"method", "GET"}, {"path", "/v1/cache/status"}};
+    endpoints["cache_refresh"] = json::object{{"method", "POST"}, {"path", "/v1/cache/refresh"}};
+    endpoints["debug_stream"] = json::object{{"transport", "websocket"}, {"path", "/v1/debug"},
+                                             {"subprotocol", kDebugSubprotocol}};
+    endpoints["synthesis"] = json::object{{"transport", "websocket"}, {"path", "/v1/tts"},
+                                           {"subprotocol", kSubprotocol}};
+    json::object status{{"state", server.ready ? "ready" : "not_ready"},
+                        {"active_connections", server.connections.load(std::memory_order_relaxed)},
+                        {"maximum_connections", kMaxConnections},
+                        {"active_inference_turns", server.active_workers.load(std::memory_order_relaxed)},
+                        {"maximum_inference_turns", 1}};
+    json::object limits{{"max_control_message_bytes", kMaxMessageBytes},
+                        {"max_turn_id_bytes", server.limits.max_turn_id_bytes},
+                        {"max_text_chunk_bytes", server.limits.max_text_chunk_bytes},
+                        {"max_pending_text_bytes", server.limits.max_pending_text_bytes},
+                        {"max_turn_text_bytes", server.limits.max_turn_text_bytes},
+                        {"max_turns_per_connection", server.limits.max_turns_per_session},
+                        {"max_queued_audio_bytes_per_connection", server.max_queued_audio_bytes},
+                        {"websocket_idle_timeout_seconds", server.websocket_idle_timeout_seconds}};
+    json::object turn_options{{"controls", json::array{"start", "text", "end", "cancel"}},
+                              {"start_fields", json::array{"turn_id", "persona_id", "emotion_id"}},
+                              {"missing_profile_fallback", "default_persona_neutral"}};
+    json::object capabilities{{"streaming_audio", true}, {"persona_selection", true},
+                              {"emotion_profile_selection", true}, {"cooperative_cancellation", true},
+                              {"native_operation_interruptible", false}, {"cache_refresh", true},
+                              {"live_debug_stream", true}};
+    json::object runtime{{"backend", server.backend}, {"engine_version", server.runtime.version()},
+                         {"talker_threads", thread_setting(server.talker_threads)},
+                         {"codec_threads", thread_setting(server.codec_threads)},
+                         {"stream_frames", server.stream_frames == 0
+                             ? json::value("engine_default") : json::value(server.stream_frames)}};
+    json::object audio{{"sample_rate", 24000}, {"channels", 1}, {"encoding", "s16le"},
+                       {"framing", "SURA"}, {"framing_version", 1}};
+    json::object asset_paths{{"models_search_directory", server.models_search_directory},
+                             {"talker_model_directory", std::filesystem::path(server.talker_path).parent_path().string()},
+                             {"codec_model_directory", std::filesystem::path(server.codec_path).parent_path().string()},
+                             {"personas_directory", server.personas_directory},
+                             {"talker_model", server.talker_path}, {"codec_model", server.codec_path}};
+    json::object refresh_status;
+    {
+        std::lock_guard<std::mutex> lock(server.cache_status_mutex);
+        refresh_status = json::object{{"job_id", server.cache_refresh_job_id},
+                                      {"state", server.cache_refresh_state},
+                                      {"completed_profiles", server.cache_refresh_completed},
+                                      {"total_profiles", server.cache_refresh_total}};
+    }
+    return json::object{{"service", "sura-server"}, {"protocol_version", 1},
+                        {"status", std::move(status)}, {"endpoints", std::move(endpoints)},
+                        {"audio", std::move(audio)}, {"limits", std::move(limits)},
+                        {"turn_options", std::move(turn_options)},
+        {"capabilities", std::move(capabilities)}, {"runtime", std::move(runtime)},
+                        {"asset_paths", std::move(asset_paths)},
+                        {"defaults", json::object{{"persona_id", server.default_persona_id},
+                                                  {"emotion_id", "neutral"}}},
+                        {"cache_refresh", std::move(refresh_status)},
+                        {"cache_refresh_supported", true}, {"catalog_path", "/v1/catalog"}};
+}
+
+json::object discovery_document(const SharedServer & server) {
+    return json::object{{"type", "api_index"}, {"service", "sura-server"},
+                        {"protocol_version", 1},
+                        {"status", server.ready ? "ready" : "not_ready"},
+                        {"description", "CPU Qwen text-to-speech service API"},
+                        {"endpoints", json::object{
+                            {"self", "/"}, {"info", "/v1/info"}, {"catalog", "/v1/catalog"},
+                            {"models", "/v1/models"}, {"liveness", "/health/live"},
+                            {"readiness", "/health/ready"},
+                            {"cache_status", "/v1/cache/status"},
+                            {"cache_refresh", json::object{{"method", "POST"}, {"path", "/v1/cache/refresh"}}},
+                            {"debug_stream", json::object{{"transport", "websocket"},
+                                                          {"path", "/v1/debug"},
+                                                          {"subprotocol", kDebugSubprotocol}}},
+                            {"synthesis", json::object{{"transport", "websocket"},
+                                                       {"path", "/v1/tts"},
+                                                       {"subprotocol", kSubprotocol}}}}}};
+}
+
+json::object models_document(const SharedServer & server) {
+    return json::object{{"type", "models"}, {"ready", server.ready},
+                        {"family", "Qwen3-TTS"}, {"variant", "Base"},
+                        {"backend", server.backend}, {"engine_version", server.runtime.version()},
+                        {"assets", json::object{{"models_search_directory", server.models_search_directory},
+                                                {"talker_model_directory", std::filesystem::path(server.talker_path).parent_path().string()},
+                                                {"codec_model_directory", std::filesystem::path(server.codec_path).parent_path().string()},
+                                                {"talker", server.talker_path},
+                                                {"codec", server.codec_path}}}};
+}
 
 struct TurnWork {
     explicit TurnWork(std::string value) : id(std::move(value)) {}
     std::string id;
+    std::shared_ptr<const SharedServer::VoiceProfile> voice;
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<std::string> input;
@@ -87,6 +424,223 @@ struct TurnWork {
     std::atomic<bool> cancel{false};
     std::atomic<bool> output_backpressure{false};
 };
+
+std::string read_transcript(const std::filesystem::path & path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec) || ec) return {};
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size > 16 * 1024) throw std::runtime_error("persona transcript exceeds 16 KiB");
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot read persona transcript");
+    return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
+std::set<std::string> read_emotion_catalog(const std::filesystem::path & path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("persona catalog is unavailable");
+    const std::string data(std::istreambuf_iterator<char>(file), {});
+    const auto parsed = boost::json::parse(data);
+    if (!parsed.is_object()) throw std::runtime_error("persona catalog must be a JSON object");
+    const auto & object = parsed.as_object();
+    const auto emotions_it = object.find("emotion_ids");
+    if (emotions_it == object.end() || !emotions_it->value().is_array())
+        throw std::runtime_error("persona catalog is missing emotion_ids");
+    std::set<std::string> emotions;
+    for (const auto & item : emotions_it->value().as_array()) {
+        if (!item.is_string() || item.as_string().empty() ||
+            !emotions.emplace(item.as_string().c_str()).second)
+            throw std::runtime_error("persona catalog has invalid emotion_ids");
+    }
+    if (emotions.find("neutral") == emotions.end())
+        throw std::runtime_error("persona catalog must include neutral");
+    return emotions;
+}
+
+std::map<std::string, std::string> read_reference_texts(const std::filesystem::path & path) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec) || ec) return {};
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot read persona reference_texts.json");
+    const std::string data(std::istreambuf_iterator<char>(file), {});
+    const auto parsed = boost::json::parse(data);
+    if (!parsed.is_object()) throw std::runtime_error("reference_texts.json must be a JSON object");
+    std::map<std::string, std::string> result;
+    for (const auto & item : parsed.as_object()) {
+        if (!item.value().is_string())
+            throw std::runtime_error("reference_texts.json values must be strings");
+        const auto text = item.value().as_string();
+        if (text.size() > 16 * 1024)
+            throw std::runtime_error("persona transcript exceeds 16 KiB");
+        result.emplace(item.key_c_str(), std::string(text.data(), text.size()));
+    }
+    return result;
+}
+
+std::string profile_transcript(const std::filesystem::path & wav,
+                               const std::map<std::string, std::string> & manifest) {
+    const auto id = wav.stem().string();
+    const auto found = manifest.find(id);
+    if (found != manifest.end()) return found->second;
+    auto text_path = wav;
+    text_path.replace_extension(".txt");
+    return read_transcript(text_path);
+}
+
+struct FileSignature { std::string path; std::uintmax_t size; std::int64_t mtime_ns; };
+
+FileSignature file_signature(const std::filesystem::path & source) {
+    const auto path = std::filesystem::canonical(source);
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) throw std::runtime_error("cannot stat asset for cache key");
+    return {path.string(), static_cast<std::uintmax_t>(st.st_size),
+            static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec};
+}
+
+std::string python_json_string(const std::string & input) {
+    std::ostringstream out;
+    out << '"';
+    for (std::size_t i = 0; i < input.size();) {
+        const auto c = static_cast<unsigned char>(input[i]);
+        if (c == '"' || c == '\\') { out << '\\' << static_cast<char>(c); ++i; }
+        else if (c < 0x20) {
+            static constexpr char hex[] = "0123456789abcdef";
+            out << "\\u00" << hex[c >> 4] << hex[c & 15]; ++i;
+        } else if (c < 0x80) { out << static_cast<char>(c); ++i; }
+        else {
+            std::uint32_t cp = c & (c < 0xe0 ? 0x1f : c < 0xf0 ? 0x0f : 0x07);
+            const std::size_t count = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+            if (i + count > input.size()) throw std::runtime_error("invalid UTF-8 path");
+            for (std::size_t j = 1; j < count; ++j)
+                cp = (cp << 6) | (static_cast<unsigned char>(input[i+j]) & 0x3f);
+            auto emit16 = [&out](std::uint16_t x) {
+                static constexpr char h[] = "0123456789abcdef";
+                out << "\\u" << h[(x >> 12) & 15] << h[(x >> 8) & 15]
+                    << h[(x >> 4) & 15] << h[x & 15];
+            };
+            if (cp <= 0xffff) emit16(static_cast<std::uint16_t>(cp));
+            else { cp -= 0x10000; emit16(static_cast<std::uint16_t>(0xd800 + (cp >> 10)));
+                   emit16(static_cast<std::uint16_t>(0xdc00 + (cp & 0x3ff))); }
+            i += count;
+        }
+    }
+    out << '"';
+    return out.str();
+}
+
+std::string signature_json(const FileSignature & s) {
+    return "{\"mtime_ns\":" + std::to_string(s.mtime_ns) + ",\"path\":" +
+           python_json_string(s.path) + ",\"size\":" + std::to_string(s.size) + "}";
+}
+
+std::string sha256_file(const std::filesystem::path & path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read asset for cache key");
+    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
+    return detail::sha256(bytes.data(), bytes.size());
+}
+
+std::string conditioning_key(const std::string & profile_path, const std::string & talker,
+                            const std::string & codec, const std::string & runtime_version,
+                            int num_codebooks) {
+    const auto profile = file_signature(profile_path);
+    const auto talker_sig = file_signature(talker);
+    const auto codec_sig = file_signature(codec);
+    const auto audio_hash = sha256_file(profile.path);
+    const std::string identity = "{\"audio_sha256\":" + python_json_string(audio_hash) +
+        ",\"cache_version\":1,\"codec\":" + signature_json(codec_sig) +
+        ",\"num_codebooks\":" + std::to_string(num_codebooks) +
+        ",\"profile\":" + signature_json(profile) +
+        ",\"runtime_version\":" + python_json_string(runtime_version) +
+        ",\"talker\":" + signature_json(talker_sig) + "}";
+    return detail::sha256(reinterpret_cast<const std::uint8_t *>(identity.data()), identity.size());
+}
+
+std::vector<std::uint8_t> pack_rvq(const std::vector<std::int32_t> & codes) {
+    constexpr int bits = 11;
+    std::vector<std::uint8_t> out((codes.size() * bits + 7) / 8, 0);
+    std::uint64_t acc = 0;
+    int acc_bits = 0;
+    std::size_t pos = 0;
+    for (const auto code : codes) {
+        if (code < 0 || code >= 2048) throw std::runtime_error("invalid RVQ code for cache");
+        acc |= static_cast<std::uint64_t>(code) << acc_bits;
+        acc_bits += bits;
+        while (acc_bits >= 8) { out[pos++] = static_cast<std::uint8_t>(acc); acc >>= 8; acc_bits -= 8; }
+    }
+    if (acc_bits) out[pos] = static_cast<std::uint8_t>(acc);
+    return out;
+}
+
+bool load_conditioning_cache(const std::filesystem::path & dir, const std::string & key,
+                             int expected_codebooks, VoiceConditioning & value) {
+    const auto stem = dir / key;
+    const auto spk = stem.string() + ".spk";
+    const auto rvq = stem.string() + ".rvq";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(spk, ec) || ec ||
+        !std::filesystem::is_regular_file(rvq, ec) || ec) return false;
+    const auto spk_size = std::filesystem::file_size(spk, ec);
+    if (ec || spk_size != 1024 * sizeof(float)) return false;
+    std::ifstream speaker(spk, std::ios::binary);
+    value.speaker_embedding.resize(1024);
+    speaker.read(reinterpret_cast<char *>(value.speaker_embedding.data()), 1024 * sizeof(float));
+    if (!speaker || std::any_of(value.speaker_embedding.begin(), value.speaker_embedding.end(),
+                                [](float x) { return !std::isfinite(x); })) { value = {}; return false; }
+    const auto size = std::filesystem::file_size(rvq, ec);
+    if (ec || size == 0 || size > 1024 * 1024) { value = {}; return false; }
+    std::ifstream codes_file(rvq, std::ios::binary);
+    std::vector<std::uint8_t> packed((std::istreambuf_iterator<char>(codes_file)), {});
+    const std::size_t n_codes = packed.size() * 8 / 11;
+    if (expected_codebooks <= 0 || n_codes == 0 || n_codes % expected_codebooks != 0 ||
+        (n_codes + 10000ULL * expected_codebooks < n_codes) ||
+        n_codes / expected_codebooks > 10000 || (n_codes * 11 + 7) / 8 != packed.size()) {
+        value = {}; return false;
+    }
+    value.codes.resize(n_codes);
+    std::uint64_t acc = 0;
+    int acc_bits = 0;
+    std::size_t pos = 0;
+    for (std::size_t i = 0; i < n_codes; ++i) {
+        while (acc_bits < 11 && pos < packed.size()) { acc |= std::uint64_t(packed[pos++]) << acc_bits; acc_bits += 8; }
+        value.codes[i] = static_cast<std::int32_t>(acc & 2047); acc >>= 11; acc_bits -= 11;
+    }
+    value.codebooks = expected_codebooks;
+    value.frames = static_cast<int>(n_codes / expected_codebooks);
+    return true;
+}
+
+void save_conditioning_cache(const std::filesystem::path & dir, const std::string & key,
+                             const std::string & persona_id, const std::string & profile_id,
+                             const std::string & wav_path, const VoiceConditioning & value) {
+    std::filesystem::create_directories(dir);
+    std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace);
+    const auto packed = pack_rvq(value.codes);
+    const auto suffix = ".tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto stem = dir / key;
+    auto write_bytes = [](const std::filesystem::path & path, const void * data, std::size_t size) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("cannot create voice cache file");
+        out.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
+        out.close();
+        if (!out) throw std::runtime_error("cannot write voice cache file");
+        std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::replace);
+    };
+    const auto spk_tmp = stem.string() + ".spk" + suffix;
+    const auto rvq_tmp = stem.string() + ".rvq" + suffix;
+    const auto json_tmp = stem.string() + ".json" + suffix;
+    write_bytes(spk_tmp, value.speaker_embedding.data(), value.speaker_embedding.size() * sizeof(float));
+    write_bytes(rvq_tmp, packed.data(), packed.size());
+    boost::json::object metadata{{"persona_id", persona_id}, {"emotion_id", profile_id},
+                                 {"reference_wav", std::filesystem::canonical(wav_path).string()},
+                                 {"cache_key", key}};
+    const auto metadata_text = boost::json::serialize(metadata) + "\n";
+    write_bytes(json_tmp, metadata_text.data(), metadata_text.size());
+    std::filesystem::rename(spk_tmp, stem.string() + ".spk");
+    std::filesystem::rename(rvq_tmp, stem.string() + ".rvq");
+    std::filesystem::rename(json_tmp, stem.string() + ".json");
+}
 
 struct Outgoing {
     std::string turn_id;
@@ -149,6 +703,147 @@ std::vector<float> read_reference_wav(const std::string & path) {
     return samples;
 }
 
+using PersonaMap = std::map<std::string,
+    std::map<std::string, std::shared_ptr<SharedServer::VoiceProfile>>>;
+
+struct PersonaAssets {
+    PersonaMap personas;
+    std::set<std::string> emotion_catalog;
+};
+
+PersonaAssets discover_persona_assets(const std::filesystem::path & root,
+                                      const std::string & default_persona_id,
+                                      const std::string & reference_wav_override) {
+    PersonaAssets assets;
+    std::error_code ec;
+    if (std::filesystem::is_directory(root, ec) && !ec) {
+        assets.emotion_catalog = read_emotion_catalog(root / "catalog.json");
+        for (const auto & persona_entry : std::filesystem::directory_iterator(root)) {
+            if (!persona_entry.is_directory()) continue;
+            const auto persona_id = persona_entry.path().filename().string();
+            auto & profiles = assets.personas[persona_id];
+            const auto reference_texts = read_reference_texts(persona_entry.path() / "reference_texts.json");
+            for (const auto & profile_entry : std::filesystem::directory_iterator(persona_entry.path())) {
+                if (!profile_entry.is_regular_file() || profile_entry.path().extension() != ".wav") continue;
+                const auto profile_id = profile_entry.path().stem().string();
+                if (assets.emotion_catalog.find(profile_id) == assets.emotion_catalog.end())
+                    throw std::runtime_error("persona WAV uses an emotion absent from catalog.json");
+                auto profile = std::make_shared<SharedServer::VoiceProfile>();
+                profile->wav_path = std::filesystem::canonical(profile_entry.path()).string();
+                profile->persona_id = persona_id;
+                profile->profile_id = profile_id;
+                profile->audio = read_reference_wav(profile->wav_path);
+                profile->transcript = profile_transcript(profile_entry.path(), reference_texts);
+                profiles.emplace(profile_id, std::move(profile));
+            }
+            if (profiles.find("neutral") == profiles.end())
+                throw std::runtime_error("persona is missing required neutral.wav");
+        }
+    } else {
+        assets.emotion_catalog.insert("neutral");
+    }
+    if (!reference_wav_override.empty()) {
+        auto profile = std::make_shared<SharedServer::VoiceProfile>();
+        profile->wav_path = std::filesystem::canonical(reference_wav_override).string();
+        profile->persona_id = default_persona_id;
+        profile->profile_id = "neutral";
+        profile->audio = read_reference_wav(profile->wav_path);
+        const auto wav = std::filesystem::path(reference_wav_override);
+        const auto manifest = read_reference_texts(wav.parent_path() / "reference_texts.json");
+        profile->transcript = profile_transcript(wav, manifest);
+        assets.personas[default_persona_id]["neutral"] = std::move(profile);
+    }
+    const auto fallback = assets.personas.find(default_persona_id);
+    if (fallback == assets.personas.end() || fallback->second.find("neutral") == fallback->second.end())
+        throw std::runtime_error("default persona requires neutral.wav");
+    return assets;
+}
+
+void refresh_persona_cache(SharedServer * server, std::string job_id) noexcept {
+    try {
+        auto assets = discover_persona_assets(server->personas_directory, server->default_persona_id,
+                                              server->reference_wav_override);
+        std::size_t total = 0;
+        for (const auto & persona : assets.personas) total += persona.second.size();
+        {
+            std::lock_guard<std::mutex> lock(server->cache_status_mutex);
+            server->cache_refresh_total = total;
+            server->cache_refresh_completed = 0;
+        }
+        for (auto & persona : assets.personas) {
+            for (auto & profile : persona.second) {
+                auto & voice = *profile.second;
+                const auto codebooks = server->runtime.num_codebooks();
+                const auto key = conditioning_key(voice.wav_path, server->talker_path, server->codec_path,
+                                                 server->runtime.version(), codebooks);
+                std::string extraction_error;
+                if (!server->runtime.extract_voice_conditioning(voice.audio, voice.conditioning, extraction_error))
+                    throw std::runtime_error("conditioning extraction failed");
+                save_conditioning_cache(server->cache_dir, key, persona.first, profile.first,
+                                        voice.wav_path, voice.conditioning);
+                voice.audio.clear();
+                voice.audio.shrink_to_fit();
+                std::lock_guard<std::mutex> lock(server->cache_status_mutex);
+                ++server->cache_refresh_completed;
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(server->assets_mutex);
+            server->personas.swap(assets.personas);
+            server->emotion_catalog.swap(assets.emotion_catalog);
+        }
+        std::lock_guard<std::mutex> lock(server->cache_status_mutex);
+        server->cache_refresh_state = "completed";
+        server->cache_refresh_error.clear();
+        (void) job_id;
+    } catch (const std::exception &) {
+        std::lock_guard<std::mutex> lock(server->cache_status_mutex);
+        server->cache_refresh_state = "failed";
+        server->cache_refresh_error = "cache_refresh_failed";
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(server->cache_status_mutex);
+        server->cache_refresh_state = "failed";
+        server->cache_refresh_error = "cache_refresh_failed";
+    }
+    server->cache_refreshing.store(false, std::memory_order_release);
+    server->admission->release_maintenance();
+}
+
+json::object cache_status_document(const SharedServer & server) {
+    std::lock_guard<std::mutex> lock(server.cache_status_mutex);
+    return json::object{{"type", "cache_status"}, {"job_id", server.cache_refresh_job_id},
+                        {"state", server.cache_refresh_state},
+                        {"completed_profiles", server.cache_refresh_completed},
+                        {"total_profiles", server.cache_refresh_total},
+                        {"error_code", server.cache_refresh_error}};
+}
+
+bool start_cache_refresh(SharedServer & server, std::string & job_id) {
+    if (!server.ready || !server.admission->try_acquire_maintenance()) return false;
+    if (server.cache_refresh_thread.joinable()) server.cache_refresh_thread.join();
+    {
+        std::lock_guard<std::mutex> lock(server.cache_status_mutex);
+        job_id = "refresh-" + std::to_string(++server.cache_refresh_sequence);
+        server.cache_refresh_job_id = job_id;
+        server.cache_refresh_state = "running";
+        server.cache_refresh_error.clear();
+        server.cache_refresh_total = 0;
+        server.cache_refresh_completed = 0;
+        server.cache_refreshing.store(true, std::memory_order_release);
+    }
+    try {
+        server.cache_refresh_thread = std::thread(refresh_persona_cache, &server, job_id);
+    } catch (...) {
+        server.cache_refreshing.store(false, std::memory_order_release);
+        server.admission->release_maintenance();
+        std::lock_guard<std::mutex> lock(server.cache_status_mutex);
+        server.cache_refresh_state = "failed";
+        server.cache_refresh_error = "cache_refresh_failed";
+        return false;
+    }
+    return true;
+}
+
 json::object error_event(std::string code, std::string message, const std::string & turn_id = {}) {
     json::object event{{"type", "error"}, {"code", std::move(code)}, {"message", std::move(message)}};
     if (!turn_id.empty()) event["turn_id"] = turn_id;
@@ -158,7 +853,8 @@ json::object error_event(std::string code, std::string message, const std::strin
 class Session : public std::enable_shared_from_this<Session> {
 public:
     Session(tcp::socket socket, std::shared_ptr<SharedServer> server, net::io_context & ioc)
-        : ws_(std::move(socket)), strand_(net::make_strand(ioc)), server_(std::move(server)),
+        : ws_(std::move(socket)), strand_(net::make_strand(ioc)), debug_timer_(strand_),
+          server_(std::move(server)),
           core_(server_->limits, server_->admission) {
         core_.set_service_state(server_->ready ? ServiceState::ready : ServiceState::loading);
         ws_.read_message_max(kMaxMessageBytes);
@@ -169,14 +865,103 @@ public:
         http::async_read(ws_.next_layer(), http_buffer_, request_, net::bind_executor(
             strand_, [self](beast::error_code ec, std::size_t) {
                 if (ec) return self->close();
-                if (self->request_.target() != "/v1/tts" ||
-                    self->request_[http::field::sec_websocket_protocol] != kSubprotocol) {
-                    self->rejection_.version(11);
-                    self->rejection_.result(http::status::bad_request);
-                    self->rejection_.body() = "expected WebSocket path /v1/tts and subprotocol sura.tts.v1";
-                    self->rejection_.prepare_payload();
-                    http::async_write(self->ws_.next_layer(), self->rejection_, net::bind_executor(
-                        self->strand_, [self](beast::error_code, std::size_t) { self->close(); }));
+                const auto target = self->request_.target();
+                if (target == "/v1/debug") {
+                    if (self->request_[http::field::sec_websocket_protocol] != kDebugSubprotocol) {
+                        self->respond_http(http::status::bad_request,
+                            "{\"error\":\"expected WebSocket subprotocol sura.debug.v1\"}");
+                        return;
+                    }
+                    websocket::stream_base::timeout timeouts;
+                    timeouts.handshake_timeout = std::chrono::seconds(30);
+                    timeouts.idle_timeout = std::chrono::seconds(self->server_->websocket_idle_timeout_seconds);
+                    timeouts.keep_alive_pings = true;
+                    self->ws_.set_option(timeouts);
+                    self->ws_.set_option(websocket::stream_base::decorator([](websocket::response_type & response) {
+                        response.set(http::field::sec_websocket_protocol, kDebugSubprotocol);
+                        response.set(http::field::server, "sura-server");
+                    }));
+                    self->ws_.async_accept(self->request_, net::bind_executor(self->strand_,
+                        [self](beast::error_code accept_ec) {
+                            if (accept_ec) return self->close();
+                            self->debug_subscriber_ = true;
+                            debug_add_observer(*self->server_);
+                            self->read();
+                            self->write_debug_snapshot();
+                        }));
+                    return;
+                }
+                if (target == "/v1/cache/refresh") {
+                    if (self->request_.method() != http::verb::post) {
+                        self->respond_http(http::status::method_not_allowed,
+                            json::serialize(json::object{{"error", "method_not_allowed"}}));
+                    } else if (!self->request_.body().empty()) {
+                        self->respond_http(http::status::bad_request,
+                            json::serialize(json::object{{"error", "body_not_allowed"}}));
+                    } else if (!self->server_->ready) {
+                        self->respond_http(http::status::service_unavailable,
+                            json::serialize(json::object{{"error", "model_unavailable"}}));
+                    } else {
+                        std::string job_id;
+                        if (!start_cache_refresh(*self->server_, job_id)) {
+                            self->respond_http(http::status::conflict,
+                                json::serialize(json::object{{"error", "busy"},
+                                                             {"message", "inference or cache refresh is active"}}));
+                        } else {
+                            self->respond_http(http::status::accepted,
+                                json::serialize(json::object{{"type", "cache_refresh"},
+                                                             {"job_id", job_id}, {"state", "running"},
+                                                             {"status_path", "/v1/cache/status"}}));
+                        }
+                    }
+                    return;
+                }
+                if (target == "/v1/cache/status") {
+                    if (self->request_.method() != http::verb::get) {
+                        self->respond_http(http::status::method_not_allowed,
+                            json::serialize(json::object{{"error", "method_not_allowed"}}));
+                    } else {
+                        self->respond_http(http::status::ok,
+                            json::serialize(cache_status_document(*self->server_)));
+                    }
+                    return;
+                }
+                if (target == "/" || target == "/health/live" || target == "/health/ready" ||
+                    target == "/v1/info" || target == "/v1/catalog" || target == "/v1/models") {
+                    if (self->request_.method() != http::verb::get) {
+                        self->respond_http(http::status::method_not_allowed,
+                            json::serialize(json::object{{"error", "method_not_allowed"}}));
+                    } else if (target == "/") {
+                        self->respond_http(http::status::ok,
+                            json::serialize(discovery_document(*self->server_)));
+                    } else if (target == "/health/live") {
+                        self->respond_http(http::status::ok,
+                            json::serialize(json::object{{"status", "alive"}, {"service", "sura-server"}}));
+                    } else if (target == "/health/ready") {
+                        const auto status = self->server_->ready ? http::status::ok : http::status::service_unavailable;
+                        self->respond_http(status, json::serialize(json::object{
+                            {"status", self->server_->ready ? "ready" : "not_ready"},
+                            {"reason_code", self->server_->ready ? "ready" : "model_unavailable"}}));
+                    } else if (target == "/v1/info") {
+                        self->respond_http(http::status::ok,
+                            json::serialize(info_document(*self->server_)));
+                    } else if (target == "/v1/models") {
+                        self->respond_http(http::status::ok,
+                            json::serialize(models_document(*self->server_)));
+                    } else {
+                        self->respond_http(http::status::ok,
+                            json::serialize(catalog_document(*self->server_)));
+                    }
+                    return;
+                }
+                if (self->request_.target() != "/v1/tts") {
+                    self->respond_http(http::status::not_found,
+                        "{\"error\":\"not_found\"}");
+                    return;
+                }
+                if (self->request_[http::field::sec_websocket_protocol] != kSubprotocol) {
+                    self->respond_http(http::status::bad_request,
+                        "{\"error\":\"expected WebSocket path /v1/tts and subprotocol sura.tts.v1\"}");
                     return;
                 }
                 websocket::stream_base::timeout timeouts;
@@ -212,6 +997,20 @@ public:
     }
 
 private:
+    void respond_http(http::status status, std::string body) {
+        rejection_.version(11);
+        rejection_.result(status);
+        rejection_.set(http::field::content_type, "application/json; charset=utf-8");
+        rejection_.set(http::field::cache_control, "no-store");
+        rejection_.set(http::field::server, "sura-server");
+        rejection_.keep_alive(false);
+        rejection_.body() = std::move(body);
+        rejection_.prepare_payload();
+        auto self = shared_from_this();
+        http::async_write(ws_.next_layer(), rejection_, net::bind_executor(strand_,
+            [self](beast::error_code, std::size_t) { self->close(); }));
+    }
+
     void read() {
         auto self = shared_from_this();
         ws_.async_read(read_buffer_, net::bind_executor(strand_, [self](beast::error_code ec, std::size_t) {
@@ -224,7 +1023,9 @@ private:
             const bool is_text = self->ws_.got_text();
             const auto body = beast::buffers_to_string(self->read_buffer_.data());
             self->read_buffer_.consume(self->read_buffer_.size());
-            if (!is_text) {
+            if (self->debug_subscriber_) {
+                if (!is_text || body == "unsubscribe") return self->close();
+            } else if (!is_text) {
                 self->enqueue_json(error_event("invalid_message", "control messages must be JSON text"));
             } else {
                 self->handle_json(body);
@@ -257,15 +1058,58 @@ private:
                 enqueue_json(error_event("busy", "this connection already has an active turn", id));
                 return;
             }
-            if (const auto p = object.find("persona_id"); p != object.end() &&
-                (!p->value().is_string() || p->value().as_string() != server_->persona_id)) {
+            std::string persona_id = server_->default_persona_id;
+            if (const auto p = object.find("persona_id"); p != object.end()) {
+                if (!p->value().is_string()) {
+                    enqueue_json(error_event("invalid_message", "persona_id must be a string", id));
+                    return;
+                }
+                persona_id = std::string(p->value().as_string().data(), p->value().as_string().size());
+            }
+            std::string profile_id = "neutral";
+            if (const auto e = object.find("emotion_id"); e != object.end()) {
+                if (!e->value().is_string()) {
+                    enqueue_json(error_event("invalid_message", "emotion_id must be a string", id));
+                    return;
+                }
+                profile_id = std::string(e->value().as_string().data(), e->value().as_string().size());
+            }
+            std::shared_ptr<SharedServer::VoiceProfile> selected_profile;
+            bool unknown_emotion = false;
+            bool unknown_persona = false;
+            bool used_fallback = false;
+            {
+                std::lock_guard<std::mutex> lock(server_->assets_mutex);
+                unknown_emotion = server_->emotion_catalog.find(profile_id) == server_->emotion_catalog.end();
+                const auto persona = server_->personas.find(persona_id);
+                unknown_persona = persona == server_->personas.end();
+                if (!unknown_emotion && !unknown_persona) {
+                    const auto profile = persona->second.find(profile_id);
+                    if (profile != persona->second.end()) selected_profile = profile->second;
+                    else {
+                        const auto fallback = server_->personas.find(server_->default_persona_id);
+                        if (fallback != server_->personas.end()) {
+                            const auto neutral = fallback->second.find("neutral");
+                            if (neutral != fallback->second.end()) selected_profile = neutral->second;
+                            used_fallback = true;
+                        }
+                    }
+                }
+            }
+            if (unknown_emotion) {
+                enqueue_json(error_event("unknown_profile", "requested emotion is not in the persona catalog", id));
+                return;
+            }
+            if (unknown_persona) {
                 enqueue_json(error_event("unknown_persona", "requested persona is not configured", id));
                 return;
             }
-            if (const auto e = object.find("emotion_id"); e != object.end() &&
-                (!e->value().is_string() || e->value().as_string() != "neutral")) {
-                enqueue_json(error_event("unknown_profile", "only the configured neutral profile is available", id));
+            if (!selected_profile) {
+                enqueue_json(error_event("unknown_profile", "requested profile is unavailable", id));
                 return;
+            }
+            if (used_fallback) {
+                std::cerr << "sura-server applied default neutral persona fallback\n";
             }
             const auto result = core_.start(id);
             if (result != CoreStatus::accepted) {
@@ -273,6 +1117,9 @@ private:
                 return;
             }
             current_ = std::make_shared<TurnWork>(id);
+            current_->voice = std::move(selected_profile);
+            debug_begin_turn(*server_, id, persona_id, profile_id,
+                             current_->voice->persona_id, current_->voice->profile_id);
             enqueue_json(json::object{{"type", "turn_accepted"}, {"turn_id", id}});
             launch_worker(current_);
             return;
@@ -300,6 +1147,8 @@ private:
                 enqueue_json(error_event(to_string(result), "text was rejected", id));
                 return;
             }
+            debug_add_text(*server_, id, text);
+            debug_set_phase(*server_, id, "receiving_text");
             auto accepted = core_.take_text(id);
             task->input_bytes += accepted->size();
             task->input.push_back(std::move(*accepted));
@@ -310,6 +1159,7 @@ private:
             const auto result = core_.end_input(id);
             if (result != CoreStatus::accepted) enqueue_json(error_event(to_string(result), "input could not be ended", id));
             else {
+                debug_set_phase(*server_, id, "input_ended");
                 std::lock_guard<std::mutex> lock(current_->mutex);
                 current_->input_ended = true;
                 current_->cv.notify_one();
@@ -323,6 +1173,7 @@ private:
                 return;
             }
             auto task = current_;
+            debug_set_phase(*server_, id, "cancelling");
             task->cancel.store(true, std::memory_order_relaxed);
             {
                 std::lock_guard<std::mutex> lock(task->mutex);
@@ -352,9 +1203,12 @@ private:
         int status = 0;
         auto synthesize = [&](const std::string & segment) {
             if (segment.empty() || task->cancel.load(std::memory_order_relaxed)) return true;
-                status = server_->runtime.synthesize_stream(segment, server_->reference_audio, task->cancel,
+                debug_set_segment(*server_, task->id, segment);
+                status = server_->runtime.synthesize_stream(segment, task->voice->conditioning,
+                task->voice->transcript, task->cancel,
                 [self = shared_from_this(), task, &sequence](const float * samples, int count) {
                     if (task->cancel.load(std::memory_order_relaxed)) return false;
+                    debug_add_audio(*self->server_, task->id, count);
                     const auto pcm_bytes = static_cast<std::size_t>(std::max(count, 0)) * 2;
                     const auto queued_bytes = 11 + task->id.size() + pcm_bytes;
                     if (!self->reserve_audio(queued_bytes)) {
@@ -378,6 +1232,7 @@ private:
                     }
                     return true;
                 }, failure);
+            debug_set_phase(*server_, task->id, status == 0 ? "waiting_for_text" : "failed");
             return status == 0;
         };
 
@@ -398,6 +1253,7 @@ private:
                 }
             }
             pending += next;
+            if (!next.empty()) debug_set_phase(*server_, task->id, "buffering_text");
             for (;;) {
                 const auto lf_delimiter = pending.find("\n\n");
                 const auto crlf_delimiter = pending.find("\r\n\r\n");
@@ -463,6 +1319,7 @@ private:
         worker_done_ = true;
         if (!connected_) {
             core_.fail(task->id);
+            debug_finish_turn(*server_, task->id, "disconnected");
             current_.reset();
             return;
         }
@@ -473,6 +1330,7 @@ private:
         if (task->output_backpressure.load(std::memory_order_relaxed)) {
             drop_audio(task->id);
             core_.fail(task->id);
+            debug_finish_turn(*server_, task->id, "failed");
             std::cerr << "sura-server output_backpressure limit_bytes="
                       << server_->max_queued_audio_bytes << '\n';
             enqueue_json(error_event("output_backpressure", "audio output queue limit exceeded", task->id));
@@ -482,14 +1340,17 @@ private:
         if (status != 0) {
             drop_audio(task->id);
             core_.fail(task->id);
+            debug_finish_turn(*server_, task->id, "failed");
             enqueue_json(error_event("inference_failed", failure.empty() ? "native synthesis failed" : failure, task->id));
             current_.reset();
             return;
         }
         if (core_.complete(task->id) != CoreStatus::accepted) {
             core_.fail(task->id);
+            debug_finish_turn(*server_, task->id, "failed");
             enqueue_json(error_event("internal_state", "turn could not be completed", task->id));
         } else {
+            debug_finish_turn(*server_, task->id, "completed");
             enqueue_json(json::object{{"type", "turn_complete"}, {"turn_id", task->id}});
         }
         current_.reset();
@@ -501,6 +1362,7 @@ private:
         if (writing_turn_ == current_->id) return;
         const auto id = current_->id;
         const auto result = core_.acknowledge_cancel_after_output_fence(id);
+        debug_finish_turn(*server_, id, result == CoreStatus::accepted ? "cancelled" : "failed");
         if (result == CoreStatus::accepted) enqueue_json(json::object{{"type", "cancelled"}, {"turn_id", id}});
         else enqueue_json(error_event("cancel_failed", "output fence could not be confirmed", id));
         current_.reset();
@@ -566,12 +1428,40 @@ private:
             }));
     }
 
+    void write_debug_snapshot() {
+        if (!connected_ || closed_ || !debug_subscriber_ || debug_writing_) return;
+        debug_payload_ = json::serialize(debug_snapshot(*server_, debug_text_cursor_));
+        debug_writing_ = true;
+        ws_.text(true);
+        auto self = shared_from_this();
+        ws_.async_write(net::buffer(debug_payload_), net::bind_executor(strand_,
+            [self](beast::error_code ec, std::size_t) {
+                self->debug_writing_ = false;
+                if (ec) {
+                    self->connected_ = false;
+                    self->close();
+                    return;
+                }
+                self->debug_timer_.expires_after(std::chrono::milliseconds(250));
+                self->debug_timer_.async_wait(net::bind_executor(self->strand_,
+                    [self](beast::error_code timer_ec) {
+                        if (!timer_ec) self->write_debug_snapshot();
+                    }));
+            }));
+    }
+
     std::string current_id() const { return current_ ? current_->id : std::string{}; }
 
     void close() {
         if (closed_) return;
         closed_ = true;
         connected_ = false;
+        beast::error_code timer_ec;
+        debug_timer_.cancel(timer_ec);
+        if (debug_subscriber_) {
+            debug_subscriber_ = false;
+            debug_remove_observer(*server_);
+        }
         if (current_) current_->cancel.store(true, std::memory_order_relaxed);
         if (current_) {
             std::lock_guard<std::mutex> lock(current_->mutex);
@@ -585,6 +1475,7 @@ private:
 
     websocket::stream<tcp::socket> ws_;
     net::strand<net::io_context::executor_type> strand_;
+    net::steady_timer debug_timer_;
     std::shared_ptr<SharedServer> server_;
     ProtocolCore core_;
     beast::flat_buffer http_buffer_;
@@ -596,11 +1487,15 @@ private:
     std::atomic<std::size_t> queued_audio_bytes_{0};
     std::atomic<std::size_t> queued_control_bytes_{0};
     std::string writing_turn_;
+    std::string debug_payload_;
+    std::size_t debug_text_cursor_ = 0;
     bool writing_ = false;
     bool worker_done_ = false;
     bool cancel_waiting_ = false;
     bool connected_ = true;
     bool closed_ = false;
+    bool debug_subscriber_ = false;
+    bool debug_writing_ = false;
     std::thread worker_thread_;
 };
 
@@ -610,7 +1505,10 @@ private:
 namespace {
 
 void print_help() {
-    std::cout << "Usage: sura-server --talker FILE --codec FILE --persona-wav FILE [options]\n"
+    std::cout << "Usage: sura-server [--talker FILE --codec FILE] [--persona-wav FILE] [options]\n"
+              << "  --models-dir DIR      local model search path (default: /app/models)\n"
+              << "  --personas-dir DIR    persona catalog path (default: /app/personas)\n"
+              << "  --cache-dir DIR       persistent conditioning cache (default: cache/conditioning)\n"
               << "  --persona-id ID       configured persona name (default: default)\n"
               << "  --host ADDRESS        bind address (default: 127.0.0.1)\n"
               << "  --port PORT           WebSocket port (default: 1129)\n"
@@ -631,6 +1529,11 @@ unsigned parse_unsigned(const std::string & value, const char * option) {
     return static_cast<unsigned>(result);
 }
 
+std::string absolute_config_path(const std::string & value) {
+    if (value.empty()) return {};
+    return std::filesystem::absolute(value).lexically_normal().string();
+}
+
 sura_server::ServerConfig parse_args(int argc, char ** argv) {
     sura_server::ServerConfig config;
     config.runtime = sura_server::RuntimeConfig::from_environment();
@@ -644,6 +1547,9 @@ sura_server::ServerConfig parse_args(int argc, char ** argv) {
         const std::string value = argv[++i];
         if (option == "--talker") config.talker = value;
         else if (option == "--codec") config.codec = value;
+        else if (option == "--models-dir") config.models_dir = value;
+        else if (option == "--personas-dir") config.personas_dir = value;
+        else if (option == "--cache-dir") config.cache_dir = value;
         else if (option == "--persona-wav") config.reference_wav = value;
         else if (option == "--persona-id") config.persona_id = value;
         else if (option == "--host") config.bind_address = value;
@@ -679,8 +1585,9 @@ sura_server::ServerConfig parse_args(int argc, char ** argv) {
             else throw std::runtime_error("--backend must be cpu or blas");
         } else throw std::runtime_error("unknown option: " + option);
     }
-    if (config.talker.empty() || config.codec.empty() || config.reference_wav.empty())
-        throw std::runtime_error("--talker, --codec, and --persona-wav are required");
+    if (config.talker.empty() != config.codec.empty())
+        throw std::runtime_error("--talker and --codec must be provided together");
+    if (config.talker.empty()) sura_server::resolve_default_model_pair(config);
     if (config.persona_id.empty()) throw std::runtime_error("--persona-id must not be empty");
     return config;
 }
@@ -691,13 +1598,61 @@ int main(int argc, char ** argv) {
     try {
         auto config = parse_args(argc, argv);
         auto server = std::make_shared<sura_server::SharedServer>();
-        server->persona_id = config.persona_id;
+        server->default_persona_id = config.persona_id;
         server->max_queued_audio_bytes = config.max_queued_audio_bytes;
         server->websocket_idle_timeout_seconds = config.websocket_idle_timeout_seconds;
+        server->backend = config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu";
+        server->talker_threads = config.cpu_threads;
+        server->codec_threads = config.codec_threads;
+        server->stream_frames = config.stream_frames;
+        server->cache_dir = config.cache_dir;
+        server->reference_wav_override = config.reference_wav;
+        server->models_search_directory = absolute_config_path(config.models_dir);
+        server->talker_path = absolute_config_path(config.talker);
+        server->codec_path = absolute_config_path(config.codec);
+        std::filesystem::path persona_root(config.personas_dir);
+        std::error_code persona_ec;
+        if (!std::filesystem::is_directory(persona_root, persona_ec) &&
+            config.personas_dir == "/app/personas") {
+            persona_root = "personas";
+            if (!std::filesystem::is_directory(persona_root, persona_ec)) persona_root = "../personas";
+        }
+        server->personas_directory = absolute_config_path(persona_root.string());
         try {
-            server->reference_audio = sura_server::read_reference_wav(config.reference_wav);
+            if (config.talker.empty() || config.codec.empty())
+                throw std::runtime_error("no local compatible model pair found; run the explicit model setup command");
+            auto assets = sura_server::discover_persona_assets(persona_root, config.persona_id,
+                                                               config.reference_wav);
+            server->personas = std::move(assets.personas);
+            server->emotion_catalog = std::move(assets.emotion_catalog);
             server->runtime.initialize(config.runtime, config.talker, config.codec,
                                        config.cpu_threads, config.stream_frames, config.codec_threads);
+            for (auto & persona : server->personas) {
+                for (auto & profile : persona.second) {
+                    auto & voice = *profile.second;
+                    const auto codebooks = server->runtime.num_codebooks();
+                    const auto key = sura_server::conditioning_key(voice.wav_path, config.talker, config.codec,
+                        server->runtime.version(), codebooks);
+                    bool cache_hit = false;
+                    try { cache_hit = sura_server::load_conditioning_cache(
+                        config.cache_dir, key, codebooks, voice.conditioning); }
+                    catch (...) { cache_hit = false; }
+                    if (!cache_hit) {
+                        std::string extraction_error;
+                        if (!server->runtime.extract_voice_conditioning(voice.audio, voice.conditioning,
+                                                                        extraction_error))
+                            throw std::runtime_error("persona conditioning failed: " + extraction_error);
+                        try { sura_server::save_conditioning_cache(config.cache_dir, key,
+                            persona.first, profile.first, voice.wav_path, voice.conditioning); }
+                        catch (const std::exception &) {
+                            std::cerr << "sura-server conditioning cache write failed; continuing without persistence\n";
+                        }
+                    }
+                    voice.audio.clear();
+                    voice.audio.shrink_to_fit();
+                    std::cerr << "sura-server conditioning cache " << (cache_hit ? "hit" : "miss") << '\n';
+                }
+            }
             server->ready = server->runtime.ready();
             if (!server->ready) server->startup_error = "native runtime did not become ready";
         } catch (const std::exception & exception) {
@@ -719,7 +1674,7 @@ int main(int argc, char ** argv) {
         std::signal(SIGTERM, sura_server::request_stop);
         std::cerr << "sura-server " << (server->ready ? "ready" : "not_ready")
                   << " protocol=1 listen=" << address.to_string() << ':' << config.port
-                  << " path=/v1/tts persona=" << config.persona_id << " backend="
+                  << " websocket=/v1/tts catalog=/v1/catalog backend="
                   << (config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu") << '\n';
 
         while (!sura_server::stop_requested) {

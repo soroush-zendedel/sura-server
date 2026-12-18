@@ -16,7 +16,7 @@ std::uint64_t next_admission_owner() noexcept {
 
 bool InferenceAdmission::try_acquire(std::uint64_t owner) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (owner_ != 0 || owner == 0) return false;
+    if (owner_ != 0 || maintenance_ || owner == 0) return false;
     owner_ = owner;
     return true;
 }
@@ -24,6 +24,18 @@ bool InferenceAdmission::try_acquire(std::uint64_t owner) {
 void InferenceAdmission::release(std::uint64_t owner) noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     if (owner_ == owner) owner_ = 0;
+}
+
+bool InferenceAdmission::try_acquire_maintenance() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (owner_ != 0 || maintenance_) return false;
+    maintenance_ = true;
+    return true;
+}
+
+void InferenceAdmission::release_maintenance() noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    maintenance_ = false;
 }
 
 ProtocolCore::ProtocolCore(CoreLimits limits, std::shared_ptr<InferenceAdmission> admission)

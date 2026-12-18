@@ -1,12 +1,142 @@
-# WebSocket protocol v1
+# HTTP API and WebSocket protocol v1
 
 This document records the implemented local service protocol. Product scope
 and release acceptance remain authoritative in the [main README](../README.md).
-The service is an early integration: model selection/download, persona catalog,
-audio resampling/downmixing, Docker, and Sura-client integration are separate
-remaining phases.
+The service is an early integration: persona audio resampling/downmixing,
+Docker, and Sura-client integration remain open.
 
-## Connection
+## Root API discovery and health endpoints
+
+An HTTP `GET /` returns a JSON API index for clients that start from only the
+server's base address. It links to `/v1/info`, `/v1/catalog`, `/v1/models`,
+`/v1/cache/status`, `/v1/cache/refresh`, `/v1/debug`, `/health/live`,
+`/health/ready`, and the WebSocket synthesis route. Unknown
+paths return JSON `404`; unsupported methods on HTTP API paths return JSON
+`405`.
+
+`GET /health/live` returns `200` while the process is serving requests.
+`GET /health/ready` returns `200` when the model and personas are ready, or
+`503` with `model_unavailable` while the listener is alive but cannot synthesize.
+
+`GET /v1/models` reports the active model family/variant, backend, engine
+revision, and server-side model directory and selected talker/codec file paths.
+`/v1/info` also reports configured model/persona asset directories. `/v1/catalog`
+reports the persona directory. These paths are local to the server and are
+provided for administration and diagnostics; clients must not treat them as
+paths they can open from their own machine. The endpoints expose no model file
+contents, recordings, or transcript text.
+
+## HTTP self-description and catalog endpoints
+
+`GET /v1/info` returns a live self-description on the same host and port. It
+reports service readiness, current and maximum connections/inference turns,
+available API paths and WebSocket subprotocol, audio/framing format, configured
+limits, supported turn controls/fields, runtime backend/version/thread
+settings, server-side asset paths, defaults, and cancellation behavior. Counts are snapshots taken while
+the request is handled; `active_connections` includes the `/v1/info` request
+itself. `Cache-Control: no-store` is set. Clients should read this
+document before connecting and use the returned values instead of assuming
+server defaults. The status shape includes `ready`/`not_ready` state. Asset
+paths are server-local administrative information, not client-accessible paths.
+
+`GET /v1/catalog` on the same listener returns the server's currently
+loaded persona catalog and server-local persona directory as JSON. This stable address lets clients discover
+approved emotion IDs and the profiles actually available for each persona
+before starting a turn. It does not expose transcript contents. Responses use
+`Cache-Control: no-store` so changes to persona assets are
+not hidden behind a client or proxy cache.
+
+Example `/v1/info` response:
+
+```json
+{
+  "service":"sura-server",
+  "protocol_version":1,
+  "status":{"state":"ready","active_connections":2,"maximum_connections":32,"active_inference_turns":0,"maximum_inference_turns":1},
+  "endpoints":{"discovery":{"method":"GET","path":"/"},"info":{"method":"GET","path":"/v1/info"},"catalog":{"method":"GET","path":"/v1/catalog"},"models":{"method":"GET","path":"/v1/models"},"liveness":{"method":"GET","path":"/health/live"},"readiness":{"method":"GET","path":"/health/ready"},"cache_status":{"method":"GET","path":"/v1/cache/status"},"cache_refresh":{"method":"POST","path":"/v1/cache/refresh"},"debug_stream":{"transport":"websocket","path":"/v1/debug","subprotocol":"sura.debug.v1"},"synthesis":{"transport":"websocket","path":"/v1/tts","subprotocol":"sura.tts.v1"}},
+  "audio":{"sample_rate":24000,"channels":1,"encoding":"s16le","framing":"SURA","framing_version":1},
+  "limits":{"max_control_message_bytes":65536,"max_turn_id_bytes":128,"max_text_chunk_bytes":16384,"max_pending_text_bytes":65536,"max_turn_text_bytes":1048576,"max_turns_per_connection":1024,"max_queued_audio_bytes_per_connection":1048576,"websocket_idle_timeout_seconds":300},
+  "turn_options":{"controls":["start","text","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id"],"missing_profile_fallback":"default_persona_neutral"},
+  "capabilities":{"streaming_audio":true,"persona_selection":true,"emotion_profile_selection":true,"cooperative_cancellation":true,"native_operation_interruptible":false,"cache_refresh":true,"live_debug_stream":true},
+  "runtime":{"backend":"cpu","engine_version":"…","talker_threads":{"mode":"automatic"},"codec_threads":{"mode":"automatic"},"stream_frames":"engine_default"},
+  "asset_paths":{"models_search_directory":"/app/models","talker_model_directory":"/app/models","codec_model_directory":"/app/models","personas_directory":"/app/personas","talker_model":"/app/models/talker.gguf","codec_model":"/app/models/codec.gguf"},
+  "defaults":{"persona_id":"default","emotion_id":"neutral"},
+  "cache_refresh":{"job_id":"","state":"idle","completed_profiles":0,"total_profiles":0},
+  "cache_refresh_supported":true,
+  "catalog_path":"/v1/catalog"
+}
+```
+
+The example shows default settings; configured limits and runtime values are
+reported by the running server. `native_operation_interruptible:false` means a
+cancel request is acknowledged only after the current native operation returns
+and its queued/in-flight audio is fenced.
+
+## Opt-in live turn diagnostics
+
+Connect to `ws://HOST:PORT/v1/debug` with subprotocol `sura.debug.v1` to
+subscribe to live diagnostics. The server sends a `debug_status` JSON event
+every 250 ms while each monitor is connected. Events include the active turn
+and requested/effective persona and emotion IDs, processing phase, captured
+text deltas, current segment preview, generated audio chunk/sample counts,
+first-audio latency, and elapsed time. Each text delta is bounded; clients
+should append it by `text_offset`. `text_capture_incomplete:true` means the
+monitor connected after that turn had already received text or generated audio.
+
+Detailed diagnostics run only while at least one debug WebSocket is connected.
+The server does not write debug text or turn logs to disk. When the last monitor
+disconnects, captured text and segment previews are cleared. The endpoint is
+read-only; close the WebSocket to unsubscribe. Debug data contains user text
+and is unauthenticated, so use it only on the default loopback listener or a
+trusted private network. The native API does not expose token-by-token Qwen
+logs; this stream reports server phases and observable audio generation timing
+instead.
+
+## Conditioning cache refresh
+
+Startup eagerly prepares conditioning for every discovered WAV: it reuses
+valid `.spk`/`.rvq` cache entries and extracts entries that are absent or
+invalid. Requests use the resulting in-memory conditioning. To discover newly
+added persona WAVs and force a fresh extraction for all profiles, send an empty
+`POST /v1/cache/refresh`. The server returns `202 Accepted` with a job ID and
+status path. Poll `GET /v1/cache/status` for profile progress and state (`idle`,
+`running`, `completed`, or `failed`). Refresh returns `409 busy` if synthesis
+or another refresh currently owns the inference gate, and `503` if the server
+is not ready. While refresh runs, new synthesis starts receive `busy`. A
+successful refresh replaces the in-memory persona catalog after all profile
+cache entries have been regenerated. A failed refresh keeps the previous
+catalog active.
+
+```json
+{
+  "type":"catalog",
+  "protocol_version":1,
+  "ready":true,
+  "default_persona_id":"default",
+  "personas_directory":"/app/personas",
+  "emotion_ids":["neutral","cheerful","sadness"],
+  "personas":[
+    {"persona_id":"default","emotion_ids":["neutral","cheerful"]},
+    {"persona_id":"sura","emotion_ids":["neutral","sadness"]}
+  ],
+  "missing_profile_fallback":{"persona_id":"default","emotion_id":"neutral"}
+}
+```
+
+Top-level `emotion_ids` come from `catalog.json`; each persona's `emotion_ids`
+lists only WAV profiles discovered for that persona. Clients should use those
+per-persona lists to request an available reference directly. A catalog emotion
+that is valid but absent for the selected persona still resolves through the
+documented default-neutral fallback. If model/persona startup failed, the
+endpoint remains available with `ready:false`; clients should wait for a ready
+catalog before synthesis. Other paths are not found, and non-GET requests to
+`/v1/catalog` receive `405 Method Not Allowed`.
+
+Emotion IDs select emotion-specific reference recordings; they are not direct
+native instructions to Qwen. Whether the generated delivery audibly matches an
+emotion label remains subject to model-backed listening acceptance.
+
+## WebSocket connection
 
 - WebSocket URL path: `/v1/tts`.
 - Required WebSocket subprotocol: `sura.tts.v1`.
@@ -64,9 +194,14 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 {"type":"cancel","turn_id":"turn-1"}
 ```
 
-- `start` requires a nonempty `turn_id`. `persona_id` may be omitted; if
-  provided, it must equal the one configured with `--persona-id`. The only
-  supported `emotion_id` value is `neutral`.
+- `start` requires a nonempty `turn_id`. `persona_id` may be omitted to use the
+  configured default. A supplied persona must be present in the discovered
+  catalog. `emotion_id` selects a profile WAV by basename. The selected
+  persona/profile is fixed for the whole turn: every paragraph segment and
+  audio frame uses its speaker/code conditioning and reference transcript. If
+  the known persona has no matching profile, the default persona's `neutral.wav`
+  is used, so that fallback does not satisfy a request for the missing
+  emotion. An unknown persona is an `unknown_persona` error.
 - A turn ID may be accepted only once per connection. At most 1,024 accepted
   IDs are retained per connection; later starts are rejected to keep ID
   history bounded.
@@ -108,12 +243,17 @@ buffered chunks when it cancels a turn.
 
 ## Current asset and readiness limits
 
-The current CLI requires explicit talker, codec, and reference WAV paths. The
-WAV reader accepts only RIFF PCM16, mono, 24 kHz files up to 20 MiB. It does not
-downmix or resample. Only one configured persona ID and the neutral profile
-are available. These are implementation limits for this phase; the product
-requirements for persona catalogs and audio normalization remain open for the
-asset-operations phase.
+The WAV reader accepts only RIFF PCM16, mono, 24 kHz files up to 20 MiB. It does
+not downmix or resample. Persona profiles live at
+`<personas-dir>/<persona-id>/<profile-id>.wav`; root `catalog.json` defines
+valid profile/emotion IDs. Each persona may include `reference_texts.json`, an
+object mapping WAV stems to transcript strings. A matching `.txt` file is also
+accepted when the manifest has no entry for that WAV. Transcript text is passed
+as private Base-model reference text. Each discovered persona must include `neutral.wav`. Extracted speaker and
+codec conditioning is cached under `--cache-dir`; entries are keyed by decoded
+reference audio, model file signatures, engine revision, and cache format.
+Invalid entries are regenerated. Cache write failure does not fail synthesis.
+Transcript contents and conditioning data are not logged.
 
 ## Focused smoke check
 

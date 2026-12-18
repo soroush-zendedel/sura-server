@@ -4,6 +4,7 @@
 #include <atomic>
 #include <functional>
 #include <vector>
+#include <cstdint>
 
 struct qt_context;
 
@@ -19,6 +20,13 @@ struct RuntimeConfig {
 
     // Reads SURA_BACKEND. An unset or empty value selects CPU.
     static RuntimeConfig from_environment();
+};
+
+struct VoiceConditioning {
+    std::vector<float> speaker_embedding;
+    std::vector<std::int32_t> codes;
+    int codebooks = 0;
+    int frames = 0;
 };
 
 // Owns one qwentts.cpp model context. Backend selection is process-global in
@@ -43,11 +51,18 @@ public:
                     int codec_threads = 0);
 
     bool ready() const noexcept;
+    int num_codebooks() const noexcept;
+    std::string version() const;
+
+    bool extract_voice_conditioning(const std::vector<float> & reference_audio_24k,
+                                    VoiceConditioning & conditioning,
+                                    std::string & error);
 
     // Runs one complete text segment and forwards decoded 24 kHz mono float
     // PCM chunks. The engine is blocking; call this from an inference worker.
     int synthesize_stream(const std::string & text,
-                          const std::vector<float> & reference_audio_24k,
+                          const VoiceConditioning & conditioning,
+                          const std::string & reference_transcript,
                           const std::atomic<bool> & cancel_requested,
                           const std::function<bool(const float *, int)> & on_audio,
                           std::string & error);

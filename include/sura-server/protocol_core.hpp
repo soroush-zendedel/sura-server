@@ -40,10 +40,13 @@ class InferenceAdmission {
 public:
     bool try_acquire(std::uint64_t owner);
     void release(std::uint64_t owner) noexcept;
+    bool try_acquire_maintenance();
+    void release_maintenance() noexcept;
 
 private:
     std::mutex mutex_;
     std::uint64_t owner_ = 0;
+    bool maintenance_ = false;
 };
 
 // Transport-independent control/state core. WebSocket parsing, persona

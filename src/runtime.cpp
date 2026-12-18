@@ -154,8 +154,44 @@ bool NativeRuntime::ready() const noexcept {
     return context_ != nullptr;
 }
 
+int NativeRuntime::num_codebooks() const noexcept {
+    return context_ ? qt_num_codebooks(context_) : 0;
+}
+
+std::string NativeRuntime::version() const {
+    const auto * value = qt_version();
+    return value ? value : "unknown";
+}
+
+bool NativeRuntime::extract_voice_conditioning(const std::vector<float> & reference_audio_24k,
+                                               VoiceConditioning & conditioning,
+                                               std::string & error) {
+    if (!context_ || reference_audio_24k.empty()) {
+        error = "native runtime and reference audio are required";
+        return false;
+    }
+    qt_voice_ref native{};
+    const auto status = qt_extract_voice_ref(context_, reference_audio_24k.data(),
+                                             static_cast<int>(reference_audio_24k.size()), &native);
+    if (status != QT_STATUS_OK) {
+        const char * native_error = qt_last_error();
+        error = native_error && *native_error ? native_error : "voice reference extraction failed";
+        qt_voice_ref_free(&native);
+        return false;
+    }
+    conditioning.speaker_embedding.assign(native.ref_spk_emb,
+                                           native.ref_spk_emb + native.ref_spk_dim);
+    const auto code_count = static_cast<std::size_t>(native.num_codebooks) * native.ref_T;
+    conditioning.codes.assign(native.ref_codes, native.ref_codes + code_count);
+    conditioning.codebooks = native.num_codebooks;
+    conditioning.frames = native.ref_T;
+    qt_voice_ref_free(&native);
+    return true;
+}
+
 int NativeRuntime::synthesize_stream(const std::string & text,
-                                     const std::vector<float> & reference_audio_24k,
+                                     const VoiceConditioning & conditioning,
+                                     const std::string & reference_transcript,
                                      const std::atomic<bool> & cancel_requested,
                                      const std::function<bool(const float *, int)> & on_audio,
                                      std::string & error) {
@@ -163,16 +199,20 @@ int NativeRuntime::synthesize_stream(const std::string & text,
         error = "native runtime is not initialized";
         return QT_STATUS_INVALID_PARAMS;
     }
-    if (text.empty() || reference_audio_24k.empty() || !on_audio) {
-        error = "text, reference audio, and audio callback are required";
+    if (text.empty() || conditioning.speaker_embedding.empty() ||
+        conditioning.codes.empty() || !on_audio) {
+        error = "text, voice conditioning, and audio callback are required";
         return QT_STATUS_INVALID_PARAMS;
     }
 
     qt_tts_params params;
     qt_tts_default_params(&params);
     params.text = text.c_str();
-    params.ref_audio_24k = reference_audio_24k.data();
-    params.ref_n_samples = static_cast<int>(reference_audio_24k.size());
+    params.ref_spk_emb = conditioning.speaker_embedding.data();
+    params.ref_spk_dim = static_cast<int>(conditioning.speaker_embedding.size());
+    params.ref_codes = conditioning.codes.data();
+    params.ref_T = conditioning.frames;
+    params.ref_text = reference_transcript.empty() ? nullptr : reference_transcript.c_str();
     params.cancel = should_cancel;
     params.cancel_user_data = const_cast<std::atomic<bool> *>(&cancel_requested);
     AudioCallbackContext callback_context{&cancel_requested, &on_audio};

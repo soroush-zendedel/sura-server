@@ -176,7 +176,8 @@ The compiled executable does not contain model weights. At runtime,
 Docker's first-use initialization behavior to populate new named volumes from
 approved image defaults where applicable.
 
-Model downloads should be an explicit setup command and should persist in the
+The explicit pinned model setup command and its supported files are documented
+in [asset-operations.md](asset-operations.md). Downloads should persist in the
 models volume. Ordinary startup should either load an available compatible
 model or report not-ready with an actionable diagnostic. It should not silently
 download hundreds of megabytes.

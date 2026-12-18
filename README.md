@@ -2,11 +2,11 @@
 
 **Status:** architecture and implementation source of truth. The native CMake
 runtime core now links the pinned inference engine and reads `SURA_BACKEND` for
-CPU/BLAS selection. A transport-independent protocol core now implements
-readiness, bounded turn/text state, and shared inference admission. A local WebSocket service and process
-entry point now connect that core to native streaming inference. Persona asset
-management, Docker runtime, Sura-client integration, and end-to-end acceptance
-remain to be implemented.
+CPU/BLAS selection. A transport-independent protocol core implements
+readiness, bounded turn/text state, and shared inference admission. The local
+WebSocket service includes HTTP discovery, status, model, and persona catalog
+endpoints. Persona asset operations are implemented locally; Docker runtime,
+Sura-client integration, and broader end-to-end acceptance remain open.
 
 ## Project layout
 
@@ -98,6 +98,9 @@ For the implemented transport-independent turn-state component and its
 current bounds, see [`docs/protocol-core.md`](docs/protocol-core.md).
 For WebSocket v1 messages, binary audio framing, limits, and current asset
 constraints, see [`docs/websocket-protocol.md`](docs/websocket-protocol.md).
+For planned future MCP discovery/tool exposure, see
+[`docs/mcp-integration-plan.md`](docs/mcp-integration-plan.md). The current
+service is an HTTP/WebSocket API and does not implement MCP.
 
 ## Runtime baseline and dependency chain
 
@@ -150,11 +153,22 @@ and documentation.
 
 ### Persona and voice conditioning
 
-- Select persona and emotion/profile IDs that refer to configured WAVs.
+- Discover persona folders beneath the configured persona root. Use its
+  `catalog.json` as the valid emotion ID list and match each ID to that
+  persona's WAV profile when present.
+- Capture `persona_id` and `emotion_id` once at turn start. Use that selected
+  profile's reference WAV, conditioning, and transcript for every paragraph
+  segment and audio frame in the turn; never switch profiles mid-turn.
+- The intended user-visible result is audio whose delivery reflects the
+  selected emotion. Emotion IDs are reference-profile selectors, not native
+  instruction tokens; audible fidelity must be verified with model-backed
+  listening checks for each supported profile before it is claimed as a
+  guarantee.
 - Decode references, downmix to mono, and resample to 24 kHz before extracting
   speaker and codec conditioning.
-- Use optional reference transcript text for the native reference-text/ICL
-  path when configured.
+- Load optional per-persona `reference_texts.json` maps keyed by WAV stem for
+  the native reference-text/ICL path; accept a sibling `.txt` transcript when
+  no manifest entry exists.
 - Cache extracted `.spk` and `.rvq` conditioning. The current cache key
   includes reference audio hash and file signature, talker/codec signatures,
   runtime version, codebook count, and cache format version.
@@ -166,10 +180,13 @@ and documentation.
 - Preserve transcript privacy and keep personal/local recordings out of image
   builds and source archives unless explicitly selected.
 
-The tested Base runtime reports no instruction channel. The emotion catalog
-does not pass instructions to native synthesis; audible profile selection
-comes from the selected reference WAV. Do not claim catalog-driven audible
-emotion controls unless a compatible model/runtime is verified.
+The tested Base runtime reports no instruction channel. Emotion selection
+works by conditioning the whole turn with the selected emotion-specific WAV and
+its reference text. The current missing-profile fallback is the configured
+default persona's neutral WAV, so clients should consult `/v1/catalog` and pick
+a profile available for the requested persona. The output's audible emotional
+fidelity remains unverified; model-backed listening acceptance must confirm it
+before it is described as guaranteed.
 
 ### Streaming, turn control, and output
 
@@ -184,6 +201,14 @@ emotion controls unless a compatible model/runtime is verified.
 - Return mono, 24 kHz, signed 16-bit little-endian PCM frames to the client.
 - Support unique turn IDs and explicit `start`, `text`, `end`, `stop/cancel`,
   and complete-text synthesis requests.
+- Serve `GET /v1/info` for runtime status and supported client options, plus
+  `GET /v1/catalog` for catalog-approved emotion IDs and persona reference
+  profiles available on this server.
+- Provide a bounded maintenance operation to rescan persona files and refresh
+  persisted conditioning, with progress/status discovery and inference
+  exclusion while native extraction runs.
+- Provide opt-in live turn diagnostics that capture submitted text and audio
+  progress only while a debug client is connected, without persistent logs.
 - Bound text and audio queues and reject or stop turns that exceed configured
   buffering limits.
 - Ensure audio for a cancelled turn cannot be emitted after a successful
@@ -549,8 +574,21 @@ OpenBLAS results and comparison commands, see
    recovery, clean process restart, and output-queue saturation at both the
    65,536-byte configured limit and the 1 MiB default. Broader concurrency,
    production disconnect/restart, and observability acceptance remain open.
-6. **Asset operations:** implement model selection and explicit download,
-   persona discovery, transcript handling, and persistent conditioning cache.
+6. **Asset operations, HTTP discovery, and live debugging — local model discovery, persona catalog, profiles,
+   transcripts, and conditioning cache implemented; model-backed acceptance
+   remains open:** startup reuses local models and never downloads. The root
+   `catalog.json` validates profile IDs; each persona can provide transcript
+   strings in `reference_texts.json` or matching `.txt` files. Missing known
+   profiles fall back to the default neutral voice. Extracted conditioning is cached
+   under `/app/cache/conditioning`. `GET /` provides API discovery;
+   `/v1/info`, `/v1/models`, `/v1/catalog`, `/v1/cache/refresh`,
+   `/v1/cache/status`, `/v1/debug`, `/health/live`, and `/health/ready` expose
+   server details, asset refresh, and opt-in turn diagnostics. See
+   [`docs/websocket-protocol.md`](docs/websocket-protocol.md).
+   Run `tools/download-default-model.sh --models-dir DIR` only to install a
+   missing pinned model pair; existing files are verified and reused offline.
+   See
+   [`docs/asset-operations.md`](docs/asset-operations.md) for supported setup.
 7. **Docker deployment:** add CPU-only image and Compose services with private
    networking, named volumes, health checks, and resource limits.
 8. **Sura client:** connect through explicit configuration; map turn/audio

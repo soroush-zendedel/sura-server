@@ -15,6 +15,7 @@
 /personas/local/
 /personas/private/
 /personas/sura/
+/cache/conditioning/
 *.spk
 *.rvq
 

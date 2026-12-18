@@ -28,6 +28,35 @@ operations the BLAS backend does not implement.
 Unset or empty `SURA_BACKEND` selects `cpu`. Automatic `.env` file loading
 and Compose forwarding have not been implemented.
 
+## HTTP API discovery, status, and asset endpoints
+
+`GET /` returns a JSON API index so a client given only the base address can
+discover the available routes. `GET /v1/info` returns current readiness and
+connection/turn counts, supported routes, WebSocket subprotocol, audio/framing
+format, effective configured limits, available control fields, cancellation
+boundary, backend, engine version, thread settings, default persona/emotion
+IDs, and server-side asset paths. `GET /v1/models` returns the selected model
+pair, configured model search directory, and actual talker/codec directories.
+`GET /v1/catalog` returns the persona directory
+and discovered persona/profile list. Paths are local to the server and do not
+imply that clients can access the host filesystem. Automatic thread settings
+are labeled `automatic`; the server does not ask clients to infer a thread
+count. Dynamic responses set `Cache-Control: no-store`.
+
+`GET /health/live` returns `200` while the process can answer requests.
+`GET /health/ready` returns `200` when synthesis is ready and `503` otherwise.
+`/v1/debug` is an opt-in WebSocket monitor using subprotocol `sura.debug.v1`;
+it streams active-turn text and generation metrics only while a monitor is
+connected. Text is not persisted, and this unauthenticated endpoint should stay
+on loopback or a trusted private network.
+`GET /v1/cache/status` reports the latest conditioning refresh job.
+An empty `POST /v1/cache/refresh` rescans personas and regenerates conditioning
+for all profiles. It returns `202` with a job ID; poll the status endpoint.
+It returns `409` if inference or another refresh is active, and `503` if the
+server is not ready.
+All HTTP API paths are on the configured host and port; see the
+[protocol guide](websocket-protocol.md) for response schemas.
+
 ## Local WebSocket executable
 
 Build dependencies and exact CMake targets are listed in
@@ -36,10 +65,13 @@ command line is:
 
 | Option | Required | Default | Effect |
 | --- | --- | --- | --- |
-| `--talker FILE` | Yes | — | Talker GGUF path. |
-| `--codec FILE` | Yes | — | 12 Hz codec GGUF path. |
-| `--persona-wav FILE` | Yes | — | Mono 24 kHz signed PCM16 WAV, at most 20 MiB. |
-| `--persona-id ID` | No | `default` | The single persona ID accepted in `start` messages. |
+| `--talker FILE` | No* | — | Explicit talker GGUF path. Must be paired with `--codec`. |
+| `--codec FILE` | No* | — | Explicit 12 Hz codec GGUF path. Must be paired with `--talker`. |
+| `--models-dir DIR` | No* | `/app/models` | Search for the pinned local Base Q4_K_M pair when explicit model paths are omitted. Local development also checks `./models` and `../../models`. Never downloads during startup. |
+| `--persona-wav FILE` | No* | — | Explicit mono 24 kHz signed PCM16 WAV, at most 20 MiB. |
+| `--persona-id ID` | No | `default` | Default persona ID used when a turn omits `persona_id`, and neutral fallback source. |
+| `--personas-dir DIR` | No | `/app/personas` | Root `catalog.json` plus persona folders containing profile WAVs and optional transcript manifests. |
+| `--cache-dir DIR` | No | `cache/conditioning` | Persistent extracted voice-conditioning cache directory, relative to the process working directory. |
 | `--host ADDRESS` | No | `127.0.0.1` | Listener bind address. Binding `0.0.0.0` must be limited to a trusted private network. |
 | `--port PORT` | No | `1129` | TCP port in `1..65535`. |
 | `--backend cpu\|blas` | No | `SURA_BACKEND` or `cpu` | Backend for the native runtime. |
@@ -50,7 +82,21 @@ command line is:
 | `--websocket-idle-timeout-seconds N` | No | `300` | WebSocket idle timeout; `0` disables it, maximum `86400`. |
 | `--help` | No | — | Print command-line help. |
 
-Start the local service with configured paths:
+For `*` model options, provide both explicit model files or omit both to search
+for the pinned local pair. If `--persona-wav` is supplied, it configures the
+default persona's neutral profile. Otherwise the server discovers persona
+folders under `--personas-dir`; every persona must contain `neutral.wav`.
+WAV stems must appear in root `catalog.json`'s `emotion_ids`. Each persona may
+provide `reference_texts.json`, mapping WAV stems to transcript strings;
+matching sibling `.txt` files are supported when a manifest entry is absent.
+If a known persona lacks the requested catalog profile, the server uses the
+default persona's neutral profile. Unknown persona and catalog emotion IDs are errors. With
+missing assets, the listener starts in `not_ready` state. Startup never
+downloads model files. When `/app/personas` is absent, local development also
+checks `./personas` and `../personas`.
+
+Start the local service with configured paths, or let it use compatible files
+already present in its default asset directories:
 
 ```sh
 ./build/sura-server --talker "$TALKER" --codec "$CODEC" \
@@ -58,10 +104,33 @@ Start the local service with configured paths:
   --host 127.0.0.1 --port 1129
 ```
 
+```sh
+./build/sura-server
+```
+
 If the files cannot be loaded, the process still opens the listener in
 `not_ready` state. It does not download assets. The WebSocket path, required
 subprotocol, events, input limits, and binary audio layout are in
 [websocket-protocol.md](websocket-protocol.md).
+
+## Explicit model setup command
+
+The repository includes an explicit downloader for the supported 0.6B Base
+Q4_K_M pair. It is not run by server startup:
+
+```sh
+tools/download-default-model.sh --models-dir /app/models
+```
+
+The script pins the Hugging Face repository and commit, downloads only the exact
+talker and tokenizer files, resumes `.partial` files, validates their expected
+sizes, SHA-256 digests, and `GGUF` magic, then atomically publishes them. It
+reuses and verifies an already-present pair without network access. The default
+destination is `./models`. It requires `curl`, `sha256sum`, and `od`.
+The pinned source, exact files, and integrity values are recorded in
+[`asset-operations.md`](asset-operations.md). This operation does not choose
+models for the server; pass the resulting paths through `--talker` and
+`--codec` as usual.
 
 `blas` is available only in builds configured with `-DSURA_ENABLE_BLAS=ON`
 and a supported BLAS development library. `SURA_ENABLE_BLAS` defaults to `ON`
@@ -160,8 +229,10 @@ wire contract is documented separately in [websocket-protocol.md](websocket-prot
 
 The local executable and wire contract are described in
 [websocket-protocol.md](websocket-protocol.md). The protocol supports only
-one configured mono 24 kHz PCM16 persona WAV and neutral profile in this phase;
-model/persona discovery and audio normalization have not been implemented.
+Persona profiles are discovered from `--personas-dir` and validated against
+its `catalog.json`; per-persona `reference_texts.json` manifests and optional
+sibling `.txt` transcripts are supported. The WAV reader still accepts only mono 24 kHz PCM16
+files and does not downmix or resample.
 
 The engine initialization ABI v8 and development `qwen-tts` CLI support a
 streaming decoder width cap. Use `--stream-frames 1`, `2`, `4`, or `8` with
