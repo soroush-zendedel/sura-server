@@ -69,6 +69,17 @@ inference engine. The client application remains `sura`.
 - Record focused verification commands and results in the relevant server
   documentation. Preserve the difference between reproducible checks and
   user-reported live checks.
+- Keep user-facing requirements and supported behavior in `README.md`,
+  interface details in `docs/interface-reference.md`, procedures and plans in
+  `docs/`, benchmark measurements in `docs/backend-benchmarks.md`, and
+  benchmark command usage in `tools/README.md`. Link each guide from the main
+  README when users need it.
+- In benchmark code and reports, keep backend selection (CPU, OpenBLAS,
+  oneMKL, BLIS) separate from execution mode (overlap or serialized). Require
+  an explicit backend selector for matrix runs, run only the requested
+  backend, and do not rerun already completed backends unless inputs, build,
+  or measurement method intentionally changed. Preserve existing output and
+  resume only the selected backend's incomplete runs.
 
 ## Working rules
 

@@ -57,7 +57,7 @@ static void print_usage(const char * prog) {
             "  --max-new <n>           Max new audio frames (default: 2048)\n"
             "  --threads <n>           CPU backend worker threads (default: automatic physical cores)\n"
             "  --codec-threads <n>     Codec backend workers (default: inherit --threads)\n"
-            "  --backend <name>        Backend: cpu, blas, or mkl (requires an MKL-linked BLAS build)\n"
+            "  --backend <name>        Backend: cpu, blas, mkl, or blis (vendor-checked BLAS aliases)\n"
             "  --stream-frames <n>     Streaming codec width cap: 1, 2, 4, or 8 (default: 8)\n"
             "  --codec-chunk-dur <f>   Codec decode chunk duration in seconds (default: 24.0)\n"
             "  --stream-by-line        Flush synthesis at each newline, one WAV header per line (-o '-')\n\n"
@@ -165,6 +165,14 @@ static std::string select_backend(const Args & a, bool streaming, const char *& 
             const char * description = blas_device ? ggml_backend_dev_description(blas_device) : nullptr;
             if (!description || std::strcmp(description, "MKL") != 0) {
                 throw std::runtime_error("--backend mkl requires a qwen-tts build linked to Intel oneMKL");
+            }
+        }
+        if (std::strcmp(a.backend, "blis") == 0) {
+            ggml_backend_load_all();
+            ggml_backend_dev_t blas_device = ggml_backend_dev_by_name("BLAS");
+            const char * description = blas_device ? ggml_backend_dev_description(blas_device) : nullptr;
+            if (!description || std::strcmp(description, "BLIS") != 0) {
+                throw std::runtime_error("--backend blis requires a qwen-tts build linked to BLIS");
             }
         }
         return "BLAS";
@@ -324,8 +332,8 @@ static bool parse_args(int argc, char ** argv, Args & a) {
         } else if (std::strcmp(arg, "--backend") == 0 && i + 1 < argc) {
             a.backend = argv[++i];
             if (std::strcmp(a.backend, "cpu") != 0 && std::strcmp(a.backend, "blas") != 0 &&
-                std::strcmp(a.backend, "mkl") != 0) {
-                fprintf(stderr, "[CLI] ERROR: --backend must be 'cpu', 'blas', or 'mkl'\n");
+                std::strcmp(a.backend, "mkl") != 0 && std::strcmp(a.backend, "blis") != 0) {
+                fprintf(stderr, "[CLI] ERROR: --backend must be 'cpu', 'blas', 'mkl', or 'blis'\n");
                 return false;
             }
         } else if (std::strcmp(arg, "--stream-frames") == 0 && i + 1 < argc) {

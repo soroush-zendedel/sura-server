@@ -44,7 +44,7 @@ generation without stage overlap.
 
 | CLI option | Values | Default | Effect |
 | --- | --- | --- | --- |
-| `--backend` | `cpu`, `blas`, `mkl` | Automatic by output mode | Explicitly selects the backend for model initialization; `mkl` validates the compiled BLAS vendor. |
+| `--backend` | `cpu`, `blas`, `mkl`, `blis` | Automatic by output mode | Explicitly selects CPU or the build's BLAS device; `mkl` and `blis` validate the linked BLAS vendor. |
 
 With no `--backend` and no non-empty `GGML_BACKEND` override, buffered WAV
 output selects BLAS when available and otherwise CPU. Callback streaming with
@@ -65,8 +65,17 @@ avoids the distorted model audio observed with multithreaded MKL calls. A
 short smoke and a same-seed long streaming sample completed successfully on
 this host.
 See the [oneMKL plan](onemkl-backend-plan.md) for build and verification steps.
-The long-text timing and audio comparison, including the serialized and Python
-Sura samples, is in the [backend benchmark report](backend-benchmarks.md).
+
+BLIS is another build-time vendor for the generic ggml `BLAS` device.
+`--backend blis` verifies that the device description is `BLIS` and rejects
+other BLAS vendors. On Ubuntu 24.04 with `libblis-pthread-dev`, configure a
+separate build with `-DGGML_BLAS_VENDOR=FLAME` and
+`-DBLAS_INCLUDE_DIRS=/usr/include/x86_64-linux-gnu/blis-pthread`; this package
+does not provide `blis.pc`. The verified build reports `backend=BLAS
+vendor=BLIS`, and short buffered and streamed samples completed. See the
+[BLIS plan and verification log](blis-backend-plan.md) for commands, scope,
+and the thread-policy caveat. The measured long-text comparison and WAV links
+are in the [backend benchmark report](backend-benchmarks.md).
 
 Examples:
 
@@ -86,6 +95,10 @@ printf '%s\n' 'Hello there.' | qwen-tts --backend blas --model talker.gguf \
 # Intel oneMKL build: vendor-checked MKL SGEMM with its verified one-thread policy.
 printf '%s\n' 'Hello there.' | qwen-tts --backend mkl --model talker.gguf \
   --codec codec.gguf --ref-wav neutral.wav -o - > stream-mkl.wav
+
+# BLIS build: vendor-checked BLIS selection.
+printf '%s\n' 'Hello there.' | qwen-tts --backend blis --model talker.gguf \
+  --codec codec.gguf --ref-wav neutral.wav -o - > stream-blis.wav
 ```
 
 The engine chooses its CPU thread count automatically by default. The native

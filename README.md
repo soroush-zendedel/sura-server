@@ -17,6 +17,8 @@ sura-server/
   src/                 # C++ service and qwentts adapter
   include/             # Public server headers
   tests/               # Protocol and runtime tests
+  docs/                # Authoritative design, interface, plans, and results
+  tools/               # Local benchmark drivers and their usage guide
   third_party/
     qwentts.cpp/        # Vendored upstream source snapshot
 ```
@@ -82,6 +84,8 @@ For ready-to-run local C++ backend, streaming, and optional Sura comparison
 benchmarks, see the [benchmark tools guide](tools/README.md). The measured
 backend results and WAV samples are summarized in
 [`docs/backend-benchmarks.md`](docs/backend-benchmarks.md).
+For BLIS build, runtime validation, benchmark integration, and the remaining
+acceptance checklist, see [`docs/blis-backend-plan.md`](docs/blis-backend-plan.md).
 
 For source-reviewed performance opportunities and a recommended benchmark
 order, see [`docs/performance-review.md`](docs/performance-review.md).
@@ -429,9 +433,12 @@ printf '%s\n' 'Hello there.' | qwen-tts --backend mkl \
 These examples write buffered WAV files. For callback streaming, use `-o -`
 and redirect stdout to a WAV file; the same `--backend` choices apply. CPU is
 the default for callback streaming, while BLAS is the default for buffered
-output when available. OpenBLAS and oneMKL are build-time choices for the
-generic `blas` selector; `mkl` is a checked alias that only works in an
-Intel oneMKL build. `QWEN_CODEC_SYNC=1` runs the serialized codec baseline for
+output when available. OpenBLAS, oneMKL, and BLIS are build-time vendors for
+the generic `blas` device. The CLI's `mkl` and `blis` selectors are
+vendor-checked aliases that reject builds linked to another vendor. BLIS
+installation, build commands, verification, and current limits are in the
+[BLIS guide](docs/blis-backend-plan.md). `QWEN_CODEC_SYNC=1` runs the
+serialized codec baseline for
 benchmark comparison; it changes the execution path, not the backend. The
 [backend benchmark report](docs/backend-benchmarks.md) compares the saved
 long-text outputs and measured results. Build commands and oneMKL activation

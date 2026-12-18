@@ -31,7 +31,7 @@ def main():
     ap.add_argument("--run-offset", type=int, default=0,
                     help="start numbering after this many already-completed runs")
     ap.add_argument("--stream-frames", type=int, choices=(1, 2, 4, 8), default=8)
-    ap.add_argument("--backend", choices=("cpu", "blas", "mkl"),
+    ap.add_argument("--backend", choices=("cpu", "blas", "mkl", "blis"),
                     help="explicit qwen-tts backend selector")
     ap.add_argument("--synchronous-codec", action="store_true",
                     help="benchmark the serialized executor path as an overlap baseline")

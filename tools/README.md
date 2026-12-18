@@ -19,6 +19,16 @@ project requirements and acceptance criteria remain authoritative in the
 - Enough memory for the model and its runtime. Each measured repetition starts
   a separate CLI process and loads the models again.
 
+For Ubuntu 24.04, install the BLIS pthread development package with:
+
+```bash
+sudo apt update
+sudo apt install libblis-pthread-dev
+```
+
+Ubuntu's package does not provide `blis.pc`; verify the package's header and
+library locations and pass the header directory to CMake as shown below.
+
 The examples below assume the repository root is the current directory and
 that model files are stored under `models/`. Set `BENCH_ROOT` if you run them
 from another directory. Change the build directory names if your CMake build
@@ -37,9 +47,22 @@ run:
 
 ```bash
 test -r "$TALKER" && test -r "$CODEC" && test -r "$REF_WAV" && test -r "$TEXT_FILE"
-test -x "$BENCH_ROOT/build-cpu/bin/qwen-tts"
-test -x "$BENCH_ROOT/build-openblas/bin/qwen-tts"
-test -x "$BENCH_ROOT/build-onemkl/bin/qwen-tts"
+test -x "$BENCH_ROOT/build-cpu/qwen-tts"
+test -x "$BENCH_ROOT/build-openblas/qwen-tts"
+test -x "$BENCH_ROOT/build-onemkl/qwen-tts"
+test -x "$BENCH_ROOT/build-blis/qwen-tts"
+```
+
+Build the BLIS CLI in a clean tree. With the Ubuntu package above, the
+explicit include path is required because `blis.pc` is absent:
+
+```bash
+cmake -S . -B "$BENCH_ROOT/build-blis" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DSURA_ENABLE_BLAS=ON \
+  -DGGML_BLAS_VENDOR=FLAME \
+  -DBLAS_INCLUDE_DIRS=/usr/include/x86_64-linux-gnu/blis-pthread
+cmake --build "$BENCH_ROOT/build-blis" --target qwen-tts --parallel 6
 ```
 
 ## Run one C++ streaming benchmark
@@ -51,7 +74,7 @@ average, peak RSS, and codec queue statistics when available.
 
 ```bash
 python3 tools/streaming-benchmark.py \
-  --cli "$BENCH_ROOT/build-cpu/bin/qwen-tts" \
+  --cli "$BENCH_ROOT/build-cpu/qwen-tts" \
   --model "$TALKER" \
   --codec "$CODEC" \
   --ref-wav "$REF_WAV" \
@@ -76,7 +99,7 @@ To measure the serialized codec path with a CPU executable, add
 
 ```bash
 python3 tools/streaming-benchmark.py \
-  --cli "$BENCH_ROOT/build-cpu/bin/qwen-tts" \
+  --cli "$BENCH_ROOT/build-cpu/qwen-tts" \
   --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
   --text "Hello there. This is a short streaming benchmark." \
   --seed 41 --threads 3 --codec-threads 3 --stream-frames 4 \
@@ -91,15 +114,17 @@ fresh directory or review and move old results yourself.
 
 ## Run the C++ backend matrix
 
-`run-cpp-backend-matrix.py` runs four paths at each requested worker count:
-CPU overlap, CPU serialized, OpenBLAS overlap, and oneMKL overlap. By default
-it uses 3+3 and 6+6 workers, three repetitions, and stream width four.
+`run-cpp-backend-matrix.py` runs exactly one selected backend and execution
+mode. A backend is the math implementation (`cpu`, `openblas`, `onemkl`, or
+`blis`); execution mode is either `overlap` or `serialized`. These are separate
+choices, not separate backends. You must pass `--backend`, so a command cannot
+accidentally rerun every backend. The default mode is `overlap`.
 
 ```bash
 python3 tools/run-cpp-backend-matrix.py \
-  --cpu-cli "$BENCH_ROOT/build-cpu/bin/qwen-tts" \
-  --openblas-cli "$BENCH_ROOT/build-openblas/bin/qwen-tts" \
-  --onemkl-cli "$BENCH_ROOT/build-onemkl/bin/qwen-tts" \
+  --backend blis \
+  --mode overlap \
+  --blis-cli "$BENCH_ROOT/build-blis/qwen-tts" \
   --model "$TALKER" \
   --codec "$CODEC" \
   --ref-wav "$REF_WAV" \
@@ -110,22 +135,50 @@ python3 tools/run-cpp-backend-matrix.py \
   --thread-counts 3 6
 ```
 
-The matrix sets `OPENBLAS_NUM_THREADS=1` for the OpenBLAS runs. It resumes
+For OpenBLAS, the matrix sets `OPENBLAS_NUM_THREADS=1`. It resumes
 based on the count of existing per-run log files in each configuration
 directory. For a clean experiment, choose a new `--output-dir`; for a resumed
 experiment, use its original output directory and the same settings. Avoid
 mixing unrelated runs in one directory because the resume logic counts logs,
 not whether their settings match.
 
+Select another single backend by changing `--backend` and providing only its
+matching CLI option:
+
+```bash
+# Only OpenBLAS overlap:
+python3 tools/run-cpp-backend-matrix.py --backend openblas --mode overlap \
+  --openblas-cli "$BENCH_ROOT/build-openblas/qwen-tts" \
+  --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
+  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/outputs/benchmarks/openblas" \
+  --repetitions 3 --stream-frames 4 --thread-counts 3 6
+
+# Only serialized CPU runs:
+python3 tools/run-cpp-backend-matrix.py --backend cpu --mode serialized \
+  --cpu-cli "$BENCH_ROOT/build-cpu/qwen-tts" \
+  --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
+  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/outputs/benchmarks/cpu-serialized" \
+  --repetitions 3 --stream-frames 4 --thread-counts 3 6
+
+# Only BLIS serialized at 3+3 workers:
+python3 tools/run-cpp-backend-matrix.py --backend blis --mode serialized \
+  --blis-cli "$BENCH_ROOT/build-blis/qwen-tts" \
+  --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
+  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/outputs/benchmarks/blis-serialized" \
+  --repetitions 3 --stream-frames 4 --thread-counts 3
+```
+
+Use `--backend onemkl` with `--onemkl-cli` for oneMKL, or `--backend blis`
+with `--blis-cli` for BLIS. `--mode serialized` disables codec overlap for the
+selected math backend; it does not change the math library. Do not rerun
+completed backend cases unless their inputs, build, or measurement method has
+intentionally changed.
+
 The matrix output is grouped as follows:
 
 ```text
 outputs/benchmarks/backend-matrix/
-  cpp-cpu-overlap/talker3-codec3/
-  cpp-cpu-overlap/talker6-codec6/
-  cpp-cpu-serialized/...
-  cpp-openblas-overlap/...
-  cpp-onemkl-overlap/...
+  cpp-blis-overlap/...
 ```
 
 The six-core test host used for the checked-in report was oversubscribed by
@@ -178,3 +231,18 @@ that difference when comparing results.
 
 For interpretation of the current repeated matrix and links to its generated
 audio, see [`docs/backend-benchmarks.md`](../docs/backend-benchmarks.md).
+After updating benchmark tables, regenerate their browser-sortable view with:
+
+```bash
+python3 tools/render-sortable-benchmarks.py
+```
+
+The VS Code Markdown preview displays static Markdown tables. To use sortable
+headers, serve the HTML report from the project root and open it in a browser:
+
+```bash
+python3 -m http.server 8765 --directory docs
+```
+
+Open `http://localhost:8765/backend-benchmarks-sortable.html` while that
+command is running.
