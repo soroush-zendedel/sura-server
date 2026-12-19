@@ -2,11 +2,10 @@
 
 ## Status and authority
 
-**Proposed design; implementation has not started.** The current WebSocket
-service streams PCM frames as native inference produces them. This plan adds a
-dialogue-oriented delivery mode that holds each completed text segment until
-its audio is ready, then delivers that segment for playback. Existing
-incremental chunk delivery remains available as an explicit real-time mode.
+**Implemented locally and model-backed protocol-checked.** The WebSocket
+service supports dialogue delivery by default, holding each completed text
+segment until its audio is ready, and explicit realtime chunk delivery. This
+document records the design, contract, and remaining acceptance limits.
 Product requirements and release acceptance remain authoritative in the
 [main README](../README.md); current wire framing is documented in the
 [WebSocket protocol guide](websocket-protocol.md).
@@ -80,29 +79,25 @@ independently of when the enclosing turn completes.
 6. In realtime mode, retain the current callback-to-bounded-output-queue path
    and its current cancellation/output-fence guarantees.
 
-The wire representation can continue using the existing SURA binary audio
-frames and sequence numbers. Before implementation, decide how clients
-distinguish segment readiness: a new control event, a segment index/marker in
-audio metadata, or another versioned mechanism. Do not infer completion from
-an arbitrary quiet interval. Preserve compatibility for existing clients
-that do not request the new mode.
+The wire representation continues using the existing SURA binary audio frames
+and sequence numbers. Clients distinguish segment readiness through the
+`segment_ready` control event. It reports the audio sequence range, effective
+persona/profile, and exact flushed text, so clients can associate captions or
+subtitles with the corresponding audio. Do not infer completion from an
+arbitrary quiet interval. Existing clients that omit a mode receive the
+dialogue default and can ignore the additional event fields.
 
 ## Configuration and protocol decisions
 
-The mode is most useful as a **per-turn choice**, so one server can support
-both playback preferences. The wire field and naming remain to be finalized.
-The implementation proposal is an optional delivery-mode field on `start`,
-with omission selecting `dialogue`; accepted values are `dialogue` and
-`realtime`. This proposal requires protocol versioning/compatibility review
-before it is treated as supported behavior. If adding a per-turn field proves
-incompatible with current state handling, evaluate a server startup default
-plus explicit client override rather than silently changing the contract.
+The mode is a **per-turn choice**, so one server can support both playback
+preferences. An optional `delivery_mode` field on `start` accepts `dialogue`
+or `realtime`; omission selects `dialogue`. The successful `turn_accepted`
+event reports the selected mode. This is implemented in protocol v1.
 
-The server must report the default and supported modes through `/v1/info`.
-The Python playback client and conversation test tools should expose a mode
-option and print the selected mode. Once implemented, update the main README,
-`docs/interface-reference.md`, `docs/websocket-protocol.md`, and tool usage
-documentation together.
+The server reports the default, supported modes, and `segment_ready` fields
+through `/v1/info`. The Python playback and conversation test tools expose
+mode selection; the playback script prints each segment's text and active
+voice when it receives `segment_ready`.
 
 ## Bounds, errors, and cancellation
 
@@ -129,19 +124,16 @@ socket write or let a completed segment grow without limit in memory.
 
 ## Implementation phases
 
-1. **Protocol/core design:** settle the per-turn field, default, segment-ready
-   indication, and compatibility behavior. Add the selected mode to
-   transport-independent turn state where appropriate.
-2. **Server buffering:** add bounded segment-owned PCM accumulation for
-   dialogue mode, preserving the realtime callback path. Define ownership and
-   synchronization across synthesis, cancellation, and socket output.
-3. **Client playback:** make the Python client request dialogue mode by
-   default, wait for a complete segment, then play it. Keep a selectable
-   realtime mode. Continue reporting first sound, segment wait, queue depth,
-   underruns, and end-of-turn delay.
-4. **Focused checks:** verify segment/profile/silence order, sequence
-   continuity, bounds, synthesis error, cancellation before and after segment
-   completion, slow client, disconnect, and subsequent-turn recovery.
+1. **Protocol/core design:** implemented per-turn selection, default mode,
+   segment-ready indication with text and effective voice metadata, and
+   `/v1/info` advertisement.
+2. **Server buffering:** implemented bounded segment PCM accumulation for
+   dialogue mode while preserving the realtime callback path.
+3. **Client playback:** `tools/realtime-playback.py` defaults to dialogue and
+   exposes realtime mode, ordered voice lines, and configurable silence.
+4. **Focused checks:** model-backed dialogue/realtime turns and the existing
+   WebSocket acceptance suite passed. Large-segment bounds and slow-client
+   behavior with large dialogue segments still need focused runtime acceptance.
 5. **Model-backed evaluation:** compare both modes on the same conversation,
    model/backend/thread settings, and audio device. Record first-audio delay,
    within-segment gaps, between-segment pauses, total completion time, peak
@@ -151,8 +143,8 @@ socket write or let a completed segment grow without limit in memory.
 
 ## Acceptance criteria
 
-- Omitting the mode selects dialogue delivery after the default is approved
-  and implemented; explicit realtime selection retains current chunk behavior.
+- Omitting the mode selects dialogue delivery; explicit realtime selection
+  retains current chunk behavior.
 - In dialogue mode, no PCM for a segment is sent before that segment has
   completed synthesis successfully, and its audio is delivered in order.
 - A client can identify segment completion and play the segment without

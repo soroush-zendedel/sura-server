@@ -158,18 +158,19 @@ the accepted tradeoff between time to first sound, continuity, memory, and
 lag. Then update the real-time playback plan with the selected design and
 acceptance thresholds.
 
-## Current proposed resolution
+## Implemented resolution
 
-The chosen direction is to add delivery modes rather than continue increasing
-the client jitter buffer. The proposed default `dialogue` mode holds each
+The chosen solution adds delivery modes rather than continuing to increase
+the client jitter buffer. The implemented default `dialogue` mode holds each
 complete flushed text segment until its synthesis finishes, then delivers the
-segment audio for playback. An explicit `realtime` mode retains the existing
+segment audio for playback. Explicit `realtime` mode retains the existing
 chunk-as-produced behavior. This moves the primary wait from gaps within a
 spoken segment to the wait before a segment is ready; it does not remove a
 sustained inference throughput deficit across successive segments.
 
-The implementation plan, protocol decisions, memory bounds, cancellation
-behavior, and acceptance criteria are in
+The implementation details, protocol contract, memory bounds, cancellation
+behavior, and remaining acceptance checks are in
 [`dialogue-delivery-mode-plan.md`](dialogue-delivery-mode-plan.md). The root
-README remains authoritative for supported behavior; until implementation and
-verification, dialogue delivery is a proposal rather than a current feature.
+README remains authoritative for supported behavior. Model-backed protocol
+checks passed; continuous playback on physical audio devices remains
+environment-dependent.

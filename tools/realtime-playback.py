@@ -26,6 +26,26 @@ def load_profile_client():
     return module
 
 
+def expected_flushed_text(lines: list[tuple[str, str, str]]) -> list[str]:
+    result = []
+    for _, _, text in lines:
+        pending = text
+        while True:
+            lf = pending.find("\n\n")
+            crlf = pending.find("\r\n\r\n")
+            use_crlf = crlf != -1 and (lf == -1 or crlf <= lf)
+            delimiter = crlf if use_crlf else lf
+            if delimiter == -1:
+                break
+            part = pending[:delimiter]
+            if part:
+                result.append(part)
+            pending = pending[delimiter + (4 if use_crlf else 2):]
+        if pending:
+            result.append(pending)
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("text", nargs="?", help="single text to synthesize and play")
@@ -42,6 +62,8 @@ def main() -> int:
                         help="insert a real ordered silence between dialogue lines (default: 650 ms)")
     parser.add_argument("--startup-buffer-ms", type=int, default=250,
                         help="initial audio to collect before playback starts (default: 250 ms)")
+    parser.add_argument("--print-text-live", action="store_true",
+                        help="print each verified segment as it arrives; may slow receive/playback")
     args = parser.parse_args()
     if bool(args.text) == bool(args.voice_segment):
         parser.error("provide either positional TEXT or one or more --voice-segment values")
@@ -123,9 +145,37 @@ def main() -> int:
     playback_thread.start()
     client = None
     turn_id = f"play-{uuid.uuid4().hex[:12]}"
+    expected_text = expected_flushed_text(lines)
+    text_reports: list[dict] = []
+
+    def report_event(event: dict) -> None:
+        if event.get("type") == "segment_ready":
+            index = event.get("segment_index")
+            first = event.get("first_audio_sequence")
+            following = event.get("next_audio_sequence")
+            if not isinstance(index, int) or index < 0 or index >= len(expected_text):
+                raise RuntimeError(f"unexpected segment_ready index: {index!r}")
+            if event.get("text") != expected_text[index]:
+                raise RuntimeError(f"flushed text mismatch for segment {index}: "
+                                   f"received={event.get('text')!r}, expected={expected_text[index]!r}")
+            if not isinstance(first, int) or not isinstance(following, int) or following <= first:
+                raise RuntimeError(f"invalid audio sequence range for segment {index}: "
+                                   f"{first!r}:{following!r}")
+            text_reports.append({"text_match": True, "segment_index": index,
+                                 "first_audio_sequence": first,
+                                 "next_audio_sequence": following,
+                                 "persona_id": event.get("persona_id"),
+                                 "emotion_id": event.get("emotion_id"),
+                                 "text": event["text"]})
+            if args.print_text_live:
+                print(f"\n[TEXT MATCH; AUDIO SEQ {first}:{following}; "
+                      f"{event.get('persona_id')}/{event.get('emotion_id')}] "
+                      f"{event['text']}")
+
     try:
         protocol = load_profile_client()
-        client = protocol.ProfileClient(args.host, args.port, turn_id, on_audio=enqueue_audio)
+        client = protocol.ProfileClient(args.host, args.port, turn_id,
+                                        on_audio=enqueue_audio, on_event=report_event)
         client.receive_until(lambda event: event.get("type") == "ready")
         first_persona, first_emotion, _ = lines[0]
         client.send_json({"type": "start", "turn_id": turn_id,
@@ -152,6 +202,18 @@ def main() -> int:
         result = client.receive_until(
             lambda event: event.get("type") == "turn_complete" and event.get("turn_id") == turn_id
         )
+        text_check = "not_available_in_realtime_mode"
+        if args.delivery_mode == "dialogue":
+            if len(client.segment_ready_events) != len(expected_text):
+                raise RuntimeError(f"received {len(client.segment_ready_events)} text/audio segment events; "
+                                   f"expected {len(expected_text)}")
+            frame_sequences = {sequence for sequence, _ in client.frames}
+            for event in client.segment_ready_events:
+                first = event["first_audio_sequence"]
+                following = event["next_audio_sequence"]
+                if any(sequence not in frame_sequences for sequence in range(first, following)):
+                    raise RuntimeError(f"audio sequence range {first}:{following} is incomplete")
+            text_check = "verified"
         with buffer_condition:
             finished = True
             buffer_condition.notify_all()
@@ -159,8 +221,10 @@ def main() -> int:
         if playback_error:
             raise RuntimeError(f"audio playback failed: {playback_error[0]}")
         print(json.dumps({"delivery_mode": args.delivery_mode,
+                          "text_audio_association": text_check,
                           "turn_complete": result, "audio_frames": len(client.frames),
                           "dialogue_segments": len(client.segment_ready_events),
+                          "verified_segments": text_reports,
                           "audio_seconds": sum(len(pcm) for _, pcm in client.frames) / 48000,
                           "playback_underruns": underruns,
                           "startup_buffer_seconds": target_seconds},

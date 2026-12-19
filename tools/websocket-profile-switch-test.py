@@ -91,9 +91,10 @@ def send_frame(sock: socket.socket, opcode: int, payload: bytes) -> None:
 
 
 class ProfileClient:
-    def __init__(self, host: str, port: int, turn_id: str, on_audio=None):
+    def __init__(self, host: str, port: int, turn_id: str, on_audio=None, on_event=None):
         self.turn_id = turn_id
         self.on_audio = on_audio
+        self.on_event = on_event
         self.sock = socket.create_connection((host, port), timeout=15)
         self.sock.settimeout(180)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -164,7 +165,15 @@ class ProfileClient:
                 continue
             event = json.loads(payload)
             if event.get("type") == "segment_ready":
+                expected_first = self.frames[-1][0] + 1 if self.frames else 0
+                if event.get("first_audio_sequence") != expected_first:
+                    raise RuntimeError(f"segment_ready was not received before its audio range: "
+                                       f"event={event!r}, expected_first={expected_first}")
+                if not isinstance(event.get("text"), str):
+                    raise RuntimeError("segment_ready did not include flushed text")
                 self.segment_ready_events.append(event)
+            if self.on_event is not None:
+                self.on_event(event)
             if event.get("type") == "error":
                 raise RuntimeError(f"server error {event.get('code')}: {event.get('message')}")
             if predicate(event):

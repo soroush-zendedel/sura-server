@@ -81,13 +81,21 @@ choose another value up to 60000 ms. `--startup-buffer-ms` controls the
 initial device prebuffer (250 ms by default); received dialogue audio is not
 held for an increasing adaptive target. Any later empty-buffer wait is
 reported, so you can distinguish the intentional line pause from audio that
-has not arrived yet.
+has not arrived yet. Before each dialogue segment's audio, the script compares
+the server's flushed text with the text it submitted and checks the reported
+sequence range. To avoid terminal output in the receive path, the default
+prints verified text and sequence ranges once in the final JSON. Add
+`--print-text-live` to print each `TEXT MATCH` as it arrives; that option may
+slow receive/playback.
+This verifies the server/client text and sequence association; actual subtitle
+rendering and audible synchronization still depend on the playback device.
 
 Use `--host` and `--port` for another server. `dialogue` is the default and
 waits for each flushed server-side text segment to finish synthesis before
 its audio is delivered. Choose `--delivery-mode realtime` to receive chunks
 as native inference produces them. The playback client has a bounded 1 MiB
-queue. The server requires every selected persona/profile to exist in its
+queue. Realtime mode has no `segment_ready` event, so text/audio association is
+reported as unavailable in that mode. The server requires every selected persona/profile to exist in its
 catalog. Audio remains 24 kHz mono signed PCM16.
 
 ## Test ordered persona and emotion changes

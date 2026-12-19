@@ -119,19 +119,23 @@ and their remaining acceptance work, see
 For planned future MCP discovery/tool exposure, see
 [`docs/mcp-integration-plan.md`](docs/mcp-integration-plan.md). The current
 service is an HTTP/WebSocket API and does not implement MCP.
-For planned real-time listening, see
+For local real-time listening, see
 [`docs/realtime-playback-plan.md`](docs/realtime-playback-plan.md), which
-defines separate development tracks for a playback client over the current
-WebSocket PCM API and a future WebRTC media transport. Neither playback client
-nor WebRTC transport is implemented yet.
-For the reported audio gaps and the measurements needed to identify their
-cause before choosing a fix, see
+now records the implemented Python playback client over the current WebSocket
+PCM API and the separate future WebRTC transport track. Run
+`python3 tools/realtime-playback.py --help` for playback options; setup and
+dialogue-listening examples are in [`tools/README.md`](tools/README.md).
+For the original audio-gap diagnosis and the reason dialogue delivery was
+added, see
 [`docs/realtime-playback-buffering-issue.md`](docs/realtime-playback-buffering-issue.md).
-The proposed resolution is documented in
-[`docs/dialogue-delivery-mode-plan.md`](docs/dialogue-delivery-mode-plan.md):
-dialogue delivery by default, with current chunk streaming retained as an
-explicit real-time mode. This remains a proposal until implemented and
-verified.
+User-reported listening and operational observations are recorded separately
+in [`docs/noticed-observations.md`](docs/noticed-observations.md).
+The implementation and protocol contract for dialogue delivery by default,
+with current chunk streaming retained as an explicit `realtime` mode, are
+documented in [`docs/dialogue-delivery-mode-plan.md`](docs/dialogue-delivery-mode-plan.md)
+and [`docs/websocket-protocol.md`](docs/websocket-protocol.md). Model-backed
+protocol checks passed; physical-device playback continuity remains dependent
+on the user's playback environment and generation timing.
 
 ## Runtime baseline and dependency chain
 
@@ -373,7 +377,8 @@ is associated with a turn ID. Authentication, TLS, asset catalogs, and
 production disconnect/restart acceptance remain open for later phases.
 WebSocket `start.delivery_mode` selects `dialogue` (default) or `realtime`;
 dialogue segments are bounded to 1 MiB before transmission and conclude with
-`segment_ready`. The local executable bounds queued audio to 1 MiB per
+`segment_ready`, which carries the flushed text and active persona/profile for
+subtitle or caption use. The local executable bounds queued audio to 1 MiB per
 connection by default;
 `--max-audio-queue-bytes` can configure that limit from 64 KiB to 64 MiB for
 deployment needs and focused acceptance checks.

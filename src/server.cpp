@@ -372,6 +372,8 @@ json::object info_document(const SharedServer & server) {
                               {"max_silence_duration_ms", kMaxSilenceDurationMs},
                               {"max_pending_ordered_control_bytes", kMaxPendingOrderedControlBytes},
                               {"response_events", json::array{"profile_changed", "silence_inserted", "segment_ready"}},
+                              {"segment_ready_fields", json::array{"segment_index", "first_audio_sequence",
+                                  "next_audio_sequence", "persona_id", "emotion_id", "text"}},
                               {"delivery_modes", json::array{"dialogue", "realtime"}},
                               {"default_delivery_mode", "dialogue"},
                               {"missing_profile_fallback", "default_persona_neutral"}};
@@ -1371,7 +1373,7 @@ private:
         std::string failure;
         int status = 0;
         auto self = shared_from_this();
-        auto flush_dialogue_segment = [&](bool announce_segment) {
+        auto flush_dialogue_segment = [&](bool announce_segment, const std::string & segment_text = std::string{}) {
             if (dialogue_segment.empty()) return true;
             if (task->cancel.load(std::memory_order_relaxed)) {
                 dialogue_segment.clear();
@@ -1394,22 +1396,30 @@ private:
             const auto next_sequence = sequence;
             const auto current_segment_index = segment_index;
             if (announce_segment) ++segment_index;
+            const auto segment_persona = task->voice->persona_id;
+            const auto segment_emotion = task->voice->profile_id;
+            json::object ready_event{{"type", "segment_ready"}, {"turn_id", task->id},
+                {"segment_index", current_segment_index}, {"first_audio_sequence", first_sequence},
+                {"next_audio_sequence", next_sequence}, {"persona_id", segment_persona},
+                {"emotion_id", segment_emotion}, {"text", segment_text}};
+            if (announce_segment && json::serialize(ready_event).size() > kMaxQueuedControlBytes) {
+                release_audio(reserved);
+                task->output_backpressure.store(true, std::memory_order_relaxed);
+                dialogue_segment.clear();
+                dialogue_segment_bytes = 0;
+                return false;
+            }
             auto frames = std::move(dialogue_segment);
             dialogue_segment.clear();
             dialogue_segment_bytes = 0;
             net::post(strand_, [self, task, frames = std::move(frames), announce_segment,
-                                first_sequence, next_sequence, current_segment_index]() mutable {
+                                ready_event = std::move(ready_event)]() mutable {
                 if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) {
                     for (const auto & frame : frames) self->release_audio(frame.audio_bytes);
                     return;
                 }
+                if (announce_segment) self->enqueue_json(std::move(ready_event));
                 for (auto & frame : frames) self->outgoing_.push_back(std::move(frame));
-                if (announce_segment) {
-                    self->enqueue_json(json::object{{"type", "segment_ready"},
-                        {"turn_id", task->id}, {"segment_index", current_segment_index},
-                        {"first_audio_sequence", first_sequence},
-                        {"next_audio_sequence", next_sequence}});
-                }
                 self->write();
             });
             return true;
@@ -1460,7 +1470,7 @@ private:
             debug_set_phase(*server_, task->id, status == 0 ? "waiting_for_text" : "failed");
             if (status != 0) return false;
             return task->delivery_mode != TurnWork::DeliveryMode::dialogue ||
-                   flush_dialogue_segment(true);
+                   flush_dialogue_segment(true, segment);
         };
         auto insert_silence = [&](std::uint32_t duration_ms) {
             const auto first_audio_sequence = sequence;

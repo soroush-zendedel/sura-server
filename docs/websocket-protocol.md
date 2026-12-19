@@ -56,7 +56,7 @@ Example `/v1/info` response:
   "endpoints":{"discovery":{"method":"GET","path":"/"},"info":{"method":"GET","path":"/v1/info"},"catalog":{"method":"GET","path":"/v1/catalog"},"models":{"method":"GET","path":"/v1/models"},"liveness":{"method":"GET","path":"/health/live"},"readiness":{"method":"GET","path":"/health/ready"},"cache_status":{"method":"GET","path":"/v1/cache/status"},"cache_refresh":{"method":"POST","path":"/v1/cache/refresh"},"debug_stream":{"transport":"websocket","path":"/v1/debug","subprotocol":"sura.debug.v1"},"synthesis":{"transport":"websocket","path":"/v1/tts","subprotocol":"sura.tts.v1"}},
   "audio":{"sample_rate":24000,"channels":1,"encoding":"s16le","framing":"SURA","framing_version":1},
   "limits":{"max_control_message_bytes":65536,"max_turn_id_bytes":128,"max_text_chunk_bytes":16384,"max_pending_text_bytes":65536,"max_turn_text_bytes":1048576,"max_turns_per_connection":1024,"max_queued_audio_bytes_per_connection":1048576,"max_dialogue_segment_audio_bytes":1048576,"websocket_idle_timeout_seconds":300},
-  "turn_options":{"controls":["start","text","profile","silence","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id","delivery_mode"],"profile_fields":["turn_id","persona_id","emotion_id"],"silence_fields":["turn_id","duration_ms"],"delivery_modes":["dialogue","realtime"],"default_delivery_mode":"dialogue","max_silence_duration_ms":60000,"max_pending_ordered_control_bytes":65536,"response_events":["profile_changed","silence_inserted","segment_ready"],"missing_profile_fallback":"default_persona_neutral"},
+  "turn_options":{"controls":["start","text","profile","silence","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id","delivery_mode"],"profile_fields":["turn_id","persona_id","emotion_id"],"silence_fields":["turn_id","duration_ms"],"delivery_modes":["dialogue","realtime"],"default_delivery_mode":"dialogue","max_silence_duration_ms":60000,"max_pending_ordered_control_bytes":65536,"response_events":["profile_changed","silence_inserted","segment_ready"],"segment_ready_fields":["segment_index","first_audio_sequence","next_audio_sequence","persona_id","emotion_id","text"],"missing_profile_fallback":"default_persona_neutral"},
   "capabilities":{"streaming_audio":true,"persona_selection":true,"emotion_profile_selection":true,"mid_turn_profile_switching":true,"cooperative_cancellation":true,"native_operation_interruptible":false,"cache_refresh":true,"live_debug_stream":true},
   "runtime":{"backend":"cpu","engine_version":"…","talker_threads":{"mode":"automatic"},"codec_threads":{"mode":"automatic"},"stream_frames":"engine_default"},
   "asset_paths":{"models_search_directory":"/app/models","talker_model_directory":"/app/models","codec_model_directory":"/app/models","personas_directory":"/app/personas","talker_model":"/app/models/talker.gguf","codec_model":"/app/models/codec.gguf"},
@@ -203,11 +203,25 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
   until synthesis of that segment finishes, then sends its frames in sequence.
   A segment larger than the fixed 1 MiB dialogue-segment buffer fails with
   `output_backpressure`; partial failed/cancelled segment audio is not sent.
-- After a dialogue segment's audio frames, the server sends `segment_ready`
+- Before a dialogue segment's audio frames, the server sends `segment_ready`
   with `segment_index`, `first_audio_sequence`, and `next_audio_sequence`
-  (exclusive). The event marks completion of that segment's output, not the
-  enclosing turn. Silence retains the ordered `silence_inserted` event and is
-  sent as its own buffered audio interval.
+  (exclusive), the effective `persona_id` and `emotion_id`, and `text` holding
+  the exact flushed text used to synthesize that segment. The segment is
+  already fully generated when this event is sent; it is placed before the
+  corresponding audio frames so clients can display the text as a subtitle or
+  caption when playback begins. The event marks segment readiness, not turn
+  completion.
+  Silence retains the ordered `silence_inserted` event and is sent as its own
+  buffered audio interval. The serialized `segment_ready` control message is
+  bounded by the server's control-output limit; an oversized text payload
+  fails with `output_backpressure`. Realtime mode does not emit
+  `segment_ready`.
+
+Example dialogue readiness event:
+
+```json
+{"type":"segment_ready","turn_id":"turn-1","segment_index":0,"first_audio_sequence":0,"next_audio_sequence":18,"persona_id":"default","emotion_id":"neutral","text":"Hello there."}
+```
 - `start` requires a nonempty `turn_id`. `persona_id` may be omitted to use the
   configured default. A supplied persona must be present in the discovered
   catalog. `emotion_id` selects a profile WAV by basename. Each segment uses
@@ -258,10 +272,11 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 - Unknown turn IDs and invalid state transitions return errors. Extra JSON
   object fields are currently ignored.
 
-## Focused dialogue-mode build check
+## Focused dialogue-mode verification
 
 The local executable compiled successfully after adding per-turn
-`delivery_mode`, bounded dialogue-segment buffering, and `segment_ready`:
+`delivery_mode`, bounded dialogue-segment buffering, and text-bearing
+`segment_ready`:
 
 ```sh
 cmake --build build --target sura-server --parallel 4
@@ -272,6 +287,11 @@ default neutral persona, CPU backend, 3 talker and 3 codec threads, and stream
 width 4:
 
 ```sh
+python3 tools/websocket-profile-switch-test.py --host 127.0.0.1 --port 1130 \
+  --backend cpu --delivery-mode dialogue \
+  --voice-segment 'default/neutral=Caption arrives before its segment audio.' \
+  --output-dir /tmp/sura-dialogue-subtitle-check
+
 python3 tools/websocket-profile-switch-test.py --host 127.0.0.1 --port 1129 \
   --backend cpu --delivery-mode dialogue \
   --voice-segment 'default/neutral=Verify the completed dialogue segment.' \
@@ -283,9 +303,11 @@ python3 tools/websocket-profile-switch-test.py --host 127.0.0.1 --port 1129 \
   --output-dir /tmp/sura-realtime-acceptance
 ```
 
-Both returned valid contiguous PCM16 sequences and `turn_complete`. Dialogue
-also returned `segment_ready` for sequence range `[0,17)` after buffering the
-segment; realtime returned no `segment_ready` event. The existing
+The current text/subtitle check returned `segment_ready` with the exact text,
+`default/neutral`, and sequence range `[0,10)` before the first binary audio
+frame; it then returned contiguous PCM16 and `turn_complete`. Earlier dialogue
+and realtime checks also returned valid contiguous PCM16 sequences and
+`turn_complete`; dialogue emitted `segment_ready`, while realtime did not. The existing
 `tools/websocket-acceptance.py --host 127.0.0.1 --port 1129` suite passed
 audio framing, input backpressure, cancellation fencing, cancel-after-audio,
 single-inference busy admission, disconnect recovery, and a subsequent

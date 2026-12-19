@@ -39,6 +39,9 @@ acceptance criteria remain authoritative in the [main README](../README.md).
 
 - [Reference transcript echoing](reference-transcript-echoing-report.md):
   source trace and speaker-only versus ICL comparison.
+- [Noticed observations](noticed-observations.md): user-reported operational
+  observations, including CPU activity and live terminal output during
+  playback checks.
 - [Mid-turn profile switching](mid-turn-profile-switching-plan.md): status and
   remaining acceptance work.
 - [Backend benchmarks](backend-benchmarks.md): measured results; commands are

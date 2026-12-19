@@ -2,11 +2,11 @@
 
 ## Status and authority
 
-Planning only. The server currently streams turn-associated mono 24 kHz
-signed 16-bit PCM over WebSocket `/v1/tts`. Existing conversation clients
-consume the frames and write WAV files; they do not play audio during
-generation. This document proposes two independent playback tracks. Product
-requirements and acceptance criteria remain authoritative in the
+Track A is implemented locally: `tools/realtime-playback.py` plays incoming
+PCM from `/v1/tts` and supports ordered multi-profile dialogue lines with
+inserted silence. Track B, a WebRTC media transport, remains future work. The
+server currently sends turn-associated mono 24 kHz signed 16-bit PCM over
+WebSocket `/v1/tts`. Product requirements and acceptance criteria remain authoritative in the
 [main README](../README.md), and the current wire contract is in the
 [WebSocket protocol guide](websocket-protocol.md).
 
@@ -18,27 +18,25 @@ profile changes, and recovery. Keep the existing WebSocket protocol as the
 source of turn controls and audio until a separate transport is designed and
 accepted.
 
-The two tracks below are to be developed and accepted separately. The
-WebSocket playback client is the direct test of the current endpoint. The
-WebRTC track is a possible additional server transport for interoperable,
-low-latency media playback; it does not replace or silently change WebSocket
-behavior.
+The two tracks are separate. The WebSocket client exercises the current
+endpoint directly. WebRTC remains a possible additional server transport for
+interoperable, low-latency media playback; it does not replace or silently
+change WebSocket behavior.
 
 ## Track A: playback client for existing WebSocket API
 
 ### Scope
 
-Extend the local conversation/test client so it can play each PCM frame as it
-arrives from `/v1/tts`, while retaining the existing WAV and metadata outputs.
-It should work with a running server or the existing option to launch a local
-server. It must use the documented WebSocket handshake, turn IDs, frame
-metadata, and sequencing rather than a private shortcut into `qwentts.cpp`.
+The implemented `realtime-playback.py` connects to a running server, submits
+one text turn or multiple ordered `PERSONA/EMOTION=TEXT` lines, and plays PCM
+frames through the local audio device. It uses the documented WebSocket
+handshake, turn IDs, frame metadata, and sequence behavior. In dialogue mode
+it inserts a configurable silence interval between supplied lines. It does
+not launch the server or write WAV files.
 
-Keep the playback sink replaceable. Select a maintained cross-platform audio
-output library or an explicitly configured local audio command only after
-checking availability, licensing, buffering behavior, and support on the
-project's target development platforms. Do not make VLC a requirement or
-make an external player process the only supported output path.
+The current playback sink uses optional `sounddevice`/PortAudio. It does not
+depend on VLC. A different sink can be evaluated if target-platform support
+requires it.
 
 ### Playback behavior
 
@@ -49,10 +47,9 @@ make an external player process the only supported output path.
   overflow/device errors clearly without blocking WebSocket receive handling.
 - Preserve profile changes and inserted silence exactly as delivered by the
   server.
-- Continue writing the combined/per-segment WAVs and metadata when playback
-  is enabled.
-- Provide a no-play mode for headless/reproducible checks and a clear device
-  selection/error message where the chosen backend supports device selection.
+- The helper conversation client continues to save WAVs; the playback tool is
+  intended for live listening and currently does not save them.
+- A no-play mode and device selection remain open improvements.
 - Do not log or persist audio beyond the existing test output behavior.
 
 ### Implementation sequence
@@ -63,23 +60,22 @@ make an external player process the only supported output path.
    and playback have clear ownership and bounded handoff.
 3. Add opt-in playback to the configurable WebSocket test client, then expose
    it through `default-sura-conversation.py` and the Sura story script.
-4. Document setup, supported platforms/devices, buffering controls, and
-   troubleshooting in `tools/README.md`; update the main README and interface
-   reference if this adds supported user-facing configuration.
+4. Documented setup, delivery mode, startup buffering, dialogue lines, and
+   troubleshooting in `tools/README.md` and the main README.
 
 ### Acceptance
 
-- A user can run the default/Sura conversation and hear speech before the
-  conversation turn completes, while the same run produces valid WAVs.
+- A user can run the playback client and hear speech before the turn completes.
+- Multiple profile lines play in order with the configured server-inserted
+  silence between them.
 - Received and played frame counts, sequence order, sample format, and final
   WAV duration agree; profile transitions and intentional silence are audible.
 - Playback starts without unbounded prebuffering and remains responsive while
   the server generates audio.
 - A missing/failed audio device produces an actionable error; headless mode
   still works.
-- Measure and record request-to-first-audio and first-frame-to-audible delay,
-  playback buffer size, and any underruns on identified hardware. Separate
-  server generation delay from client/device buffering where observable.
+- The user reported that the dialogue sample sounded as intended. A
+  reproducible physical-device continuity measurement remains outstanding.
 
 ## Track B: WebRTC media transport
 
@@ -98,6 +94,12 @@ be evaluated against packaging complexity, latency, resource use, and
 operational boundaries. Do not choose an SDK, signaling protocol, codec, or
 gateway until a design review records current platform support, license,
 maintenance, and interoperability evidence.
+
+When a generated dialogue segment is sent over WebRTC, deliver its flushed
+text and active persona/profile as subtitle/caption metadata associated with
+that segment's audio timing. Evaluate an appropriate timed metadata or data
+channel mechanism during protocol design; do not rely on clients guessing text
+from turn controls or reconstructing segment boundaries from audio pauses.
 
 ### Design decisions before implementation
 
