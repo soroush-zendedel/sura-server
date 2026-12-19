@@ -49,6 +49,47 @@ It also runs against a service that is listening but not ready because model
 or persona assets could not be loaded. See
 [`docs/websocket-protocol.md`](../docs/websocket-protocol.md) for wire details.
 
+## Listen to a live WebSocket turn
+
+`realtime-playback.py` connects directly to `/v1/tts`, submits a text turn,
+and plays each received PCM frame as it arrives. It uses the local system audio
+device through the optional `sounddevice` Python package and PortAudio; it does
+not require VLC or Docker. Install the optional client dependency with
+`python3 -m pip install sounddevice`, make sure an output device is available,
+then run:
+
+```sh
+python3 tools/realtime-playback.py \
+  --persona default --emotion neutral \
+  "Hello. This speech should begin playing before synthesis finishes."
+```
+
+For a dialogue listening check, provide ordered voice segments. The client
+switches profiles between lines and inserts 650 ms of actual zero-valued PCM
+between them by default, giving the listener a pause at each dialogue/flush
+boundary:
+
+```sh
+python3 tools/realtime-playback.py \
+  --voice-segment 'default/neutral=Wait, did you hear that? There is something by the bridge.' \
+  --voice-segment 'sura/curious=I see it! It is a little puppy.' \
+  --voice-segment 'default/neutral=Let us get him somewhere warm.'
+```
+
+Set `--pause-between-segments-ms 0` to remove those intentional pauses, or
+choose another value up to 60000 ms. `--startup-buffer-ms` controls the
+initial device prebuffer (250 ms by default); received dialogue audio is not
+held for an increasing adaptive target. Any later empty-buffer wait is
+reported, so you can distinguish the intentional line pause from audio that
+has not arrived yet.
+
+Use `--host` and `--port` for another server. `dialogue` is the default and
+waits for each flushed server-side text segment to finish synthesis before
+its audio is delivered. Choose `--delivery-mode realtime` to receive chunks
+as native inference produces them. The playback client has a bounded 1 MiB
+queue. The server requires every selected persona/profile to exist in its
+catalog. Audio remains 24 kHz mono signed PCM16.
+
 ## Test ordered persona and emotion changes
 
 `websocket-profile-switch-test.py` behaves as a client: it reads the live
@@ -74,6 +115,12 @@ The first segment selects the initial emotion. Before each later segment, the
 client sends a `profile` control and waits for its sequence boundary event.
 `--backend` checks the backend reported by `/v1/info`; it is not a request
 field in the WebSocket protocol.
+
+Select delivery behavior on the turn with `--delivery-mode dialogue` (the
+default) or `--delivery-mode realtime`. The test client checks the accepted
+mode and validates dialogue `segment_ready` sequence ranges. Use the realtime
+choice when comparing current chunk-as-produced output against default
+dialogue buffering.
 
 For dialogue across personas, use `--voice-segment PERSONA/EMOTION=TEXT`
 instead of `--segment`. The client checks each persona/profile against the

@@ -91,8 +91,9 @@ def send_frame(sock: socket.socket, opcode: int, payload: bytes) -> None:
 
 
 class ProfileClient:
-    def __init__(self, host: str, port: int, turn_id: str):
+    def __init__(self, host: str, port: int, turn_id: str, on_audio=None):
         self.turn_id = turn_id
+        self.on_audio = on_audio
         self.sock = socket.create_connection((host, port), timeout=15)
         self.sock.settimeout(180)
         key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -109,6 +110,7 @@ class ProfileClient:
         if b" 101 " not in headers:
             raise RuntimeError("WebSocket upgrade failed: " + headers.decode(errors="replace"))
         self.frames: list[tuple[int, bytes]] = []
+        self.segment_ready_events: list[dict] = []
 
     def close(self) -> None:
         try:
@@ -155,10 +157,14 @@ class ProfileClient:
                         f"frame={len(payload)} bytes, turn_id_bytes={id_size})"
                     )
                 self.frames.append((sequence, pcm))
+                if self.on_audio is not None:
+                    self.on_audio(pcm)
                 continue
             if opcode != 1:
                 continue
             event = json.loads(payload)
+            if event.get("type") == "segment_ready":
+                self.segment_ready_events.append(event)
             if event.get("type") == "error":
                 raise RuntimeError(f"server error {event.get('code')}: {event.get('message')}")
             if predicate(event):
@@ -278,8 +284,12 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
         client.receive_until(lambda event: event.get("type") == "ready")
         initial_persona, initial_emotion, _ = segments[0]
         client.send_json({"type": "start", "turn_id": turn_id,
-                          "persona_id": initial_persona, "emotion_id": initial_emotion})
-        client.receive_until(lambda event: event.get("type") == "turn_accepted")
+                          "persona_id": initial_persona, "emotion_id": initial_emotion,
+                          "delivery_mode": args.delivery_mode})
+        accepted = client.receive_until(lambda event: event.get("type") == "turn_accepted")
+        if accepted.get("delivery_mode") != args.delivery_mode:
+            raise RuntimeError(f"server accepted delivery mode {accepted.get('delivery_mode')!r}, "
+                               f"expected {args.delivery_mode!r}")
         for index, (persona, emotion, text) in enumerate(segments):
             if index:
                 client.send_json({"type": "profile", "turn_id": turn_id,
@@ -333,6 +343,18 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
     if not sequences or sequences != list(range(len(sequences))):
         raise RuntimeError(f"audio frames are empty or non-contiguous: {sequences}")
     boundaries.append(len(sequences))
+    if args.delivery_mode == "dialogue":
+        for index, event in enumerate(client.segment_ready_events):
+            first = event.get("first_audio_sequence")
+            following = event.get("next_audio_sequence")
+            if (event.get("segment_index") != index or not isinstance(first, int) or
+                    not isinstance(following, int) or first < 0 or following <= first or
+                    following > len(sequences)):
+                raise RuntimeError(f"segment_ready boundary mismatch at segment {index}: {event}")
+        if not client.segment_ready_events:
+            raise RuntimeError("dialogue mode completed without a segment_ready event")
+    elif client.segment_ready_events:
+        raise RuntimeError("realtime mode unexpectedly emitted dialogue segment_ready events")
     segment_results = []
     combined_pcm = b"".join(pcm for _, pcm in client.frames)
     write_wav(output_dir / "combined.wav", combined_pcm)
@@ -368,11 +390,13 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
         })
     result = {
         "turn_id": turn_id,
+        "delivery_mode": args.delivery_mode,
         "persona_ids": list(dict.fromkeys(persona for persona, _, _ in segments)),
         "backend": actual_backend,
         "reference_conditioning": actual_conditioning,
         "audio": info.get("audio"),
         "profile_changed_events": switch_events,
+        "segment_ready_events": client.segment_ready_events,
         "silence_inserted_events": silence_events,
         "sequence_count": len(sequences),
         "sequence_contiguous": True,
@@ -413,6 +437,8 @@ def main() -> int:
     parser.add_argument("--reference-conditioning", choices=("speaker-only", "icl"),
                         default="speaker-only",
                         help="required server conditioning mode; with --start-server, selects it")
+    parser.add_argument("--delivery-mode", choices=("dialogue", "realtime"), default="dialogue",
+                        help="dialogue waits for each flushed segment; realtime streams native chunks")
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--turn-id", default=None)
     parser.add_argument("--ready-timeout", type=float, default=300)

@@ -5,7 +5,7 @@ WebSocket executable.
 Project requirements and acceptance criteria remain authoritative in the
 [main README](../README.md). Docker Compose wiring is not implemented.
 
-## Runtime environment
+## Runtime environment and `.env`
 
 The native engine ABI also accepts the internal `cpu_stream_frames` init
 field, exposed to the development `qwen-tts` CLI as `--stream-frames 1|2|4|8`.
@@ -15,18 +15,61 @@ buffered WAV synthesis is unaffected. This is an engine/benchmark control,
 not yet a server environment variable or Docker setting. Zero at the C ABI
 selects the legacy cap of eight frames.
 
+The server loads `.env` from the process working directory when present. Use
+`--env-file PATH` to select another file. Only documented `SURA_*` keys are
+accepted. OS environment variables override values from the file, and explicit
+CLI options override both. A minimal project-root `.env` can hold local launch
+settings:
+
+```dotenv
+SURA_MODELS_DIR=./models
+SURA_PERSONAS_DIR=./personas
+SURA_CACHE_DIR=./cache/conditioning
+SURA_BACKEND=cpu
+SURA_THREADS=3
+SURA_CODEC_THREADS=3
+SURA_STREAM_FRAMES=4
+```
+
+Copy [`.env.example`](../.env.example) to `.env` and adjust it for the host.
+Relative paths are interpreted from the process working directory. The
+`.env.example` is safe to commit; local `.env` files remain ignored.
+
+Quick local setup and launch:
+
+```sh
+cp -n .env.example .env
+./build/sura-server
+```
+
+The built-in local model/persona fallbacks also work without `.env`; the
+example file is useful when you want to pin thread counts and stream width.
+
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
-| `SURA_BACKEND` | `cpu`, `blas` | `cpu` | Selects the qwentts backend during native model initialization. |
+| `SURA_TALKER`, `SURA_CODEC` | File paths | automatic model-pair search | Explicit talker and codec paths; supply both or neither. |
+| `SURA_MODELS_DIR` | Directory path | `/app/models` plus local search roots | Search root for the pinned model pair. |
+| `SURA_PERSONAS_DIR` | Directory path | `/app/personas` plus local fallback | Persona catalog and WAV root. |
+| `SURA_CACHE_DIR` | Directory path | `cache/conditioning` | Persistent conditioning cache. |
+| `SURA_PERSONA_WAV` | File path | unset | Override the default persona neutral WAV. |
+| `SURA_PERSONA_ID` | Nonempty ID | `default` | Configured default persona. |
+| `SURA_HOST` | Address | `127.0.0.1` | Listener bind address. |
+| `SURA_PORT` | `1..65535` | `1129` | Listener port. |
+| `SURA_BACKEND` | `cpu`, `blas` | `cpu` | Selects qwentts backend during initialization. |
+| `SURA_REFERENCE_CONDITIONING` | `speaker-only`, `icl` | `speaker-only` | Reference audio conditioning policy. |
+| `SURA_THREADS`, `SURA_CODEC_THREADS` | Nonnegative integer | `0` (automatic) | Talker and codec CPU worker overrides. |
+| `SURA_STREAM_FRAMES` | `1`, `2`, `4`, `8` | engine default | Streaming codec chunk width cap. |
+| `SURA_MAX_AUDIO_QUEUE_BYTES` | `65536..67108864` | `1048576` | Per-connection queued audio bound. |
+| `SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS` | `0..86400` | `300` | WebSocket idle timeout; zero disables it. |
 
-Values are lowercase and exact. An unset or empty variable selects `cpu`; any
-other value is rejected with a configuration error. The runtime maps this
+Values are lowercase and exact. An unset or empty `SURA_BACKEND` selects
+`cpu`; any other value is rejected with a configuration error. The runtime maps this
 setting to qwentts' low-level `GGML_BACKEND` only during `qt_init()` and then
 restores the previous process environment. CPU remains the fallback device for
 operations the BLAS backend does not implement.
 
-Unset or empty `SURA_BACKEND` selects `cpu`. Automatic `.env` file loading
-and Compose forwarding have not been implemented.
+CLI options take precedence over OS environment variables, which take
+precedence over `.env`, which takes precedence over built-in defaults.
 
 ## HTTP API discovery, status, and asset endpoints
 
@@ -72,6 +115,7 @@ command line is:
 
 | Option | Required | Default | Effect |
 | --- | --- | --- | --- |
+| `--env-file FILE` | No | `.env` in working directory when present | Load supported `SURA_*` defaults from an alternate dotenv file. |
 | `--talker FILE` | No* | — | Explicit talker GGUF path. Must be paired with `--codec`. |
 | `--codec FILE` | No* | — | Explicit 12 Hz codec GGUF path. Must be paired with `--talker`. |
 | `--models-dir DIR` | No* | `/app/models` | Search for the pinned local Base Q4_K_M pair when explicit model paths are omitted. Local development also checks `./models` and `../../models`. Never downloads during startup. |
@@ -89,6 +133,14 @@ command line is:
 | `--max-audio-queue-bytes N` | No | `1048576` | Maximum queued binary audio bytes per connection, including SURA frame headers; allowed range `65536..67108864`. |
 | `--websocket-idle-timeout-seconds N` | No | `300` | WebSocket idle timeout; `0` disables it, maximum `86400`. |
 | `--help` | No | — | Print command-line help. |
+
+Each WebSocket `start` may include `delivery_mode: "dialogue"` or
+`delivery_mode: "realtime"`; omission selects `dialogue`. The successful
+`turn_accepted` event reports the selected mode. Dialogue mode buffers at most
+1 MiB of each native text segment before releasing its audio frames, then
+reports `segment_ready`. Realtime mode preserves chunk-as-produced delivery.
+See the [protocol guide](websocket-protocol.md) for ordering, segment
+boundaries, errors, and cancellation behavior.
 
 For `*` model options, provide both explicit model files or omit both to search
 for the pinned local pair. If `--persona-wav` is supplied, it configures the

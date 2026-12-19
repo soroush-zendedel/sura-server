@@ -12,6 +12,12 @@ acceptance criteria remain authoritative in the [main README](../README.md).
   audio framing.
 - [Real-time playback plan](realtime-playback-plan.md): separate plans for a
   playback client over the current WebSocket API and a future WebRTC transport.
+- [Real-time playback buffering issue](realtime-playback-buffering-issue.md):
+  problem statement, likely producer/consumer causes, required measurements,
+  and constraints for choosing a fix.
+- [Dialogue and real-time delivery modes](dialogue-delivery-mode-plan.md):
+  proposed per-turn delivery policy, segment buffering, protocol decisions,
+  bounds, and acceptance criteria.
 - [Asset operations](asset-operations.md): models, persona files, transcripts,
   and conditioning cache behavior.
 - [Build and packaging](build-and-packaging.md): dependencies, CMake targets,

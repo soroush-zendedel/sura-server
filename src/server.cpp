@@ -15,6 +15,8 @@
 #include <condition_variable>
 #include <csignal>
 #include <chrono>
+#include <cctype>
+#include <cstdlib>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -48,6 +50,7 @@ namespace {
 constexpr std::size_t kMaxConnections = 32;
 constexpr std::size_t kMaxMessageBytes = 64 * 1024;
 constexpr std::size_t kDefaultMaxQueuedAudioBytes = 1024 * 1024;
+constexpr std::size_t kMaxDialogueSegmentBytes = 1024 * 1024;
 constexpr std::size_t kMaxQueuedControlBytes = 64 * 1024;
 constexpr std::size_t kMaxDebugTurnTextBytes = 1024 * 1024;
 constexpr std::size_t kMaxDebugTextDeltaBytes = 4096;
@@ -360,14 +363,17 @@ json::object info_document(const SharedServer & server) {
                         {"max_turn_text_bytes", server.limits.max_turn_text_bytes},
                         {"max_turns_per_connection", server.limits.max_turns_per_session},
                         {"max_queued_audio_bytes_per_connection", server.max_queued_audio_bytes},
+                        {"max_dialogue_segment_audio_bytes", kMaxDialogueSegmentBytes},
                         {"websocket_idle_timeout_seconds", server.websocket_idle_timeout_seconds}};
     json::object turn_options{{"controls", json::array{"start", "text", "profile", "silence", "end", "cancel"}},
-                              {"start_fields", json::array{"turn_id", "persona_id", "emotion_id"}},
+                              {"start_fields", json::array{"turn_id", "persona_id", "emotion_id", "delivery_mode"}},
                               {"profile_fields", json::array{"turn_id", "persona_id", "emotion_id"}},
                               {"silence_fields", json::array{"turn_id", "duration_ms"}},
                               {"max_silence_duration_ms", kMaxSilenceDurationMs},
                               {"max_pending_ordered_control_bytes", kMaxPendingOrderedControlBytes},
-                              {"response_events", json::array{"profile_changed", "silence_inserted"}},
+                              {"response_events", json::array{"profile_changed", "silence_inserted", "segment_ready"}},
+                              {"delivery_modes", json::array{"dialogue", "realtime"}},
+                              {"default_delivery_mode", "dialogue"},
                               {"missing_profile_fallback", "default_persona_neutral"}};
     json::object capabilities{{"streaming_audio", true}, {"persona_selection", true},
                               {"emotion_profile_selection", true}, {"cooperative_cancellation", true},
@@ -437,6 +443,7 @@ json::object models_document(const SharedServer & server) {
 }
 
 struct TurnWork {
+    enum class DeliveryMode { dialogue, realtime };
     struct Input {
         enum class Kind { text, profile, silence } kind = Kind::text;
         std::string text;
@@ -448,6 +455,7 @@ struct TurnWork {
     };
     explicit TurnWork(std::string value) : id(std::move(value)) {}
     std::string id;
+    DeliveryMode delivery_mode = DeliveryMode::dialogue;
     std::shared_ptr<const SharedServer::VoiceProfile> voice;
     std::mutex mutex;
     std::condition_variable cv;
@@ -1092,6 +1100,21 @@ private:
                 enqueue_json(error_event("busy", "this connection already has an active turn", id));
                 return;
             }
+            auto delivery_mode = TurnWork::DeliveryMode::dialogue;
+            if (const auto mode = object.find("delivery_mode"); mode != object.end()) {
+                if (!mode->value().is_string()) {
+                    enqueue_json(error_event("invalid_message", "delivery_mode must be a string", id));
+                    return;
+                }
+                const auto & value = mode->value().as_string();
+                const std::string mode_name(value.data(), value.size());
+                if (mode_name == "realtime") delivery_mode = TurnWork::DeliveryMode::realtime;
+                else if (mode_name != "dialogue") {
+                    enqueue_json(error_event("invalid_message",
+                        "delivery_mode must be dialogue or realtime", id));
+                    return;
+                }
+            }
             std::string persona_id = server_->default_persona_id;
             if (const auto p = object.find("persona_id"); p != object.end()) {
                 if (!p->value().is_string()) {
@@ -1152,9 +1175,12 @@ private:
             }
             current_ = std::make_shared<TurnWork>(id);
             current_->voice = std::move(selected_profile);
+            current_->delivery_mode = delivery_mode;
             debug_begin_turn(*server_, id, persona_id, profile_id,
                              current_->voice->persona_id, current_->voice->profile_id);
-            enqueue_json(json::object{{"type", "turn_accepted"}, {"turn_id", id}});
+            enqueue_json(json::object{{"type", "turn_accepted"}, {"turn_id", id},
+                {"delivery_mode", delivery_mode == TurnWork::DeliveryMode::dialogue
+                    ? "dialogue" : "realtime"}});
             launch_worker(current_);
             return;
         }
@@ -1339,14 +1365,72 @@ private:
     void run_turn(const std::shared_ptr<TurnWork> & task) {
         std::string pending;
         std::uint32_t sequence = 0;
+        std::uint32_t segment_index = 0;
+        std::vector<Outgoing> dialogue_segment;
+        std::size_t dialogue_segment_bytes = 0;
         std::string failure;
         int status = 0;
-        auto emit_audio = [self = shared_from_this(), task, &sequence]
+        auto self = shared_from_this();
+        auto flush_dialogue_segment = [&](bool announce_segment) {
+            if (dialogue_segment.empty()) return true;
+            if (task->cancel.load(std::memory_order_relaxed)) {
+                dialogue_segment.clear();
+                dialogue_segment_bytes = 0;
+                return false;
+            }
+            std::size_t reserved = 0;
+            for (auto & frame : dialogue_segment) {
+                frame.audio_bytes = frame.payload.size();
+                if (!reserve_audio(frame.audio_bytes)) {
+                    release_audio(reserved);
+                    task->output_backpressure.store(true, std::memory_order_relaxed);
+                    dialogue_segment.clear();
+                    dialogue_segment_bytes = 0;
+                    return false;
+                }
+                reserved += frame.audio_bytes;
+            }
+            const auto first_sequence = sequence - static_cast<std::uint32_t>(dialogue_segment.size());
+            const auto next_sequence = sequence;
+            const auto current_segment_index = segment_index;
+            if (announce_segment) ++segment_index;
+            auto frames = std::move(dialogue_segment);
+            dialogue_segment.clear();
+            dialogue_segment_bytes = 0;
+            net::post(strand_, [self, task, frames = std::move(frames), announce_segment,
+                                first_sequence, next_sequence, current_segment_index]() mutable {
+                if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) {
+                    for (const auto & frame : frames) self->release_audio(frame.audio_bytes);
+                    return;
+                }
+                for (auto & frame : frames) self->outgoing_.push_back(std::move(frame));
+                if (announce_segment) {
+                    self->enqueue_json(json::object{{"type", "segment_ready"},
+                        {"turn_id", task->id}, {"segment_index", current_segment_index},
+                        {"first_audio_sequence", first_sequence},
+                        {"next_audio_sequence", next_sequence}});
+                }
+                self->write();
+            });
+            return true;
+        };
+        auto emit_audio = [self, task, &sequence, &dialogue_segment, &dialogue_segment_bytes]
                           (const float * samples, int count) {
             if (task->cancel.load(std::memory_order_relaxed)) return false;
             debug_add_audio(*self->server_, task->id, count);
             const auto pcm_bytes = static_cast<std::size_t>(std::max(count, 0)) * 2;
             const auto queued_bytes = 11 + task->id.size() + pcm_bytes;
+            if (task->delivery_mode == TurnWork::DeliveryMode::dialogue) {
+                if (dialogue_segment_bytes + queued_bytes > kMaxDialogueSegmentBytes) {
+                    task->output_backpressure.store(true, std::memory_order_relaxed);
+                    return false;
+                }
+                auto frame = self->make_audio_frame(task->id, sequence++, samples, count);
+                frame.audio_bytes = queued_bytes;
+                dialogue_segment_bytes += queued_bytes;
+                dialogue_segment.push_back(std::move(frame));
+                return true;
+            }
             if (!self->reserve_audio(queued_bytes)) {
                 task->output_backpressure.store(true, std::memory_order_relaxed);
                 return false;
@@ -1374,7 +1458,9 @@ private:
             status = server_->runtime.synthesize_stream(segment, task->voice->conditioning,
                 task->voice->transcript, task->cancel, emit_audio, failure);
             debug_set_phase(*server_, task->id, status == 0 ? "waiting_for_text" : "failed");
-            return status == 0;
+            if (status != 0) return false;
+            return task->delivery_mode != TurnWork::DeliveryMode::dialogue ||
+                   flush_dialogue_segment(true);
         };
         auto insert_silence = [&](std::uint32_t duration_ms) {
             const auto first_audio_sequence = sequence;
@@ -1388,6 +1474,8 @@ private:
                 if (!emit_audio(silence.data(), count)) return false;
                 remaining_samples -= static_cast<std::uint32_t>(count);
             }
+            if (task->delivery_mode == TurnWork::DeliveryMode::dialogue &&
+                !flush_dialogue_segment(false)) return false;
             debug_set_phase(*server_, task->id, "waiting_for_text");
             auto self = shared_from_this();
             const auto next_audio_sequence = sequence;
@@ -1464,7 +1552,6 @@ private:
                 break;
             }
         }
-        auto self = shared_from_this();
         net::post(strand_, [self, task, status, failure = std::move(failure)]() mutable {
             self->worker_finished(task, status, std::move(failure));
         });
@@ -1699,6 +1786,7 @@ namespace {
 
 void print_help() {
     std::cout << "Usage: sura-server [--talker FILE --codec FILE] [--persona-wav FILE] [options]\n"
+              << "  --env-file FILE       load SURA_* defaults (default: .env if present)\n"
               << "  --models-dir DIR      local model search path (default: /app/models)\n"
               << "  --personas-dir DIR    persona catalog path (default: /app/personas)\n"
               << "  --cache-dir DIR       persistent conditioning cache (default: cache/conditioning)\n"
@@ -1728,14 +1816,130 @@ std::string absolute_config_path(const std::string & value) {
     return std::filesystem::absolute(value).lexically_normal().string();
 }
 
+std::string trim_config_value(std::string value) {
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const auto last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1);
+}
+
+void load_environment_file(const std::string & path) {
+    std::ifstream input(path);
+    if (!input) throw std::runtime_error("cannot open environment file: " + path);
+    static const std::set<std::string> supported{
+        "SURA_TALKER", "SURA_CODEC", "SURA_MODELS_DIR", "SURA_PERSONAS_DIR",
+        "SURA_CACHE_DIR", "SURA_PERSONA_WAV", "SURA_PERSONA_ID", "SURA_HOST",
+        "SURA_PORT", "SURA_BACKEND", "SURA_REFERENCE_CONDITIONING", "SURA_THREADS",
+        "SURA_CODEC_THREADS", "SURA_STREAM_FRAMES", "SURA_MAX_AUDIO_QUEUE_BYTES",
+        "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS"};
+    std::string line;
+    std::size_t line_number = 0;
+    while (std::getline(input, line)) {
+        ++line_number;
+        line = trim_config_value(std::move(line));
+        if (line.empty() || line[0] == '#') continue;
+        if (line.compare(0, 7, "export ") == 0) line = trim_config_value(line.substr(7));
+        const auto equals = line.find('=');
+        if (equals == std::string::npos)
+            throw std::runtime_error("invalid environment file line " + std::to_string(line_number));
+        const auto key = trim_config_value(line.substr(0, equals));
+        auto value = trim_config_value(line.substr(equals + 1));
+        if (supported.find(key) == supported.end())
+            throw std::runtime_error("unsupported environment variable in " + path + ": " + key);
+        if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
+                                  (value.front() == '\'' && value.back() == '\'')))
+            value = value.substr(1, value.size() - 2);
+        if (std::getenv(key.c_str()) != nullptr) continue; // OS environment takes precedence.
+#if defined(_WIN32)
+        if (_putenv_s(key.c_str(), value.c_str()) != 0)
+            throw std::runtime_error("could not set environment variable: " + key);
+#else
+        if (setenv(key.c_str(), value.c_str(), 0) != 0)
+            throw std::runtime_error("could not set environment variable: " + key);
+#endif
+    }
+}
+
+std::string environment_value(const char * name, const std::string & fallback) {
+    const char * value = std::getenv(name);
+    return value == nullptr || *value == '\0' ? fallback : std::string(value);
+}
+
 sura_server::ServerConfig parse_args(int argc, char ** argv) {
+    std::string env_file;
+    bool explicit_env_file = false;
+    bool help_requested = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--help") help_requested = true;
+        if (std::string(argv[i]) == "--env-file") {
+            if (i + 1 >= argc) throw std::runtime_error("missing value for --env-file");
+            if (explicit_env_file) throw std::runtime_error("--env-file may be specified only once");
+            env_file = argv[++i];
+            explicit_env_file = true;
+        }
+    }
+    if (!help_requested && !explicit_env_file) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(".env", ec) && !ec) env_file = ".env";
+    }
+    if (!help_requested && !env_file.empty()) load_environment_file(env_file);
+
     sura_server::ServerConfig config;
     config.runtime = sura_server::RuntimeConfig::from_environment();
+    config.talker = environment_value("SURA_TALKER", config.talker);
+    config.codec = environment_value("SURA_CODEC", config.codec);
+    config.models_dir = environment_value("SURA_MODELS_DIR", config.models_dir);
+    config.personas_dir = environment_value("SURA_PERSONAS_DIR", config.personas_dir);
+    config.cache_dir = environment_value("SURA_CACHE_DIR", config.cache_dir);
+    config.reference_wav = environment_value("SURA_PERSONA_WAV", config.reference_wav);
+    config.persona_id = environment_value("SURA_PERSONA_ID", config.persona_id);
+    config.bind_address = environment_value("SURA_HOST", config.bind_address);
+    auto apply_unsigned = [](const char * name, const char * option, unsigned maximum,
+                             unsigned fallback) {
+        const char * raw = std::getenv(name);
+        if (raw == nullptr || *raw == '\0') return fallback;
+        const auto value = parse_unsigned(raw, option);
+        if (value > maximum) throw std::runtime_error(std::string(option) + " is out of range");
+        return value;
+    };
+    config.port = static_cast<unsigned short>(apply_unsigned("SURA_PORT", "SURA_PORT", 65535, config.port));
+    if (config.port == 0) throw std::runtime_error("SURA_PORT must be 1..65535");
+    config.cpu_threads = static_cast<int>(apply_unsigned("SURA_THREADS", "SURA_THREADS",
+        static_cast<unsigned>(std::numeric_limits<int>::max()), config.cpu_threads));
+    config.codec_threads = static_cast<int>(apply_unsigned("SURA_CODEC_THREADS", "SURA_CODEC_THREADS",
+        static_cast<unsigned>(std::numeric_limits<int>::max()), config.codec_threads));
+    config.stream_frames = static_cast<int>(apply_unsigned("SURA_STREAM_FRAMES", "SURA_STREAM_FRAMES", 8,
+        config.stream_frames));
+    const char * stream_frames_env = std::getenv("SURA_STREAM_FRAMES");
+    if (stream_frames_env != nullptr && *stream_frames_env != '\0' && config.stream_frames != 1 &&
+        config.stream_frames != 2 && config.stream_frames != 4 && config.stream_frames != 8)
+        throw std::runtime_error("SURA_STREAM_FRAMES must be 1, 2, 4, or 8");
+    config.max_queued_audio_bytes = apply_unsigned("SURA_MAX_AUDIO_QUEUE_BYTES",
+        "SURA_MAX_AUDIO_QUEUE_BYTES", 64 * 1024 * 1024, config.max_queued_audio_bytes);
+    if (config.max_queued_audio_bytes < 64 * 1024)
+        throw std::runtime_error("SURA_MAX_AUDIO_QUEUE_BYTES must be between 65536 and 67108864");
+    config.websocket_idle_timeout_seconds = apply_unsigned("SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS",
+        "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS", 86400, config.websocket_idle_timeout_seconds);
+    if (const auto backend = environment_value("SURA_BACKEND", ""); !backend.empty()) {
+        if (backend == "cpu") config.runtime.backend = sura_server::Backend::cpu;
+        else if (backend == "blas") config.runtime.backend = sura_server::Backend::blas;
+        else throw std::runtime_error("SURA_BACKEND must be cpu or blas");
+    }
+    const auto conditioning = environment_value("SURA_REFERENCE_CONDITIONING", "speaker-only");
+    if (conditioning == "speaker-only")
+        config.runtime.reference_conditioning = sura_server::ReferenceConditioning::speaker_only;
+    else if (conditioning == "icl")
+        config.runtime.reference_conditioning = sura_server::ReferenceConditioning::icl;
+    else throw std::runtime_error("SURA_REFERENCE_CONDITIONING must be speaker-only or icl");
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--help") {
             print_help();
             std::exit(0);
+        }
+        if (option == "--env-file") {
+            ++i; // Loaded in the pre-pass so CLI options can override it.
+            continue;
         }
         if (i + 1 >= argc) throw std::runtime_error("missing value for " + option);
         const std::string value = argv[++i];

@@ -1,8 +1,8 @@
 # `sura-server`: standalone Qwen inference service
 
 **Status:** architecture and implementation source of truth. The native CMake
-runtime core now links the pinned inference engine and reads `SURA_BACKEND` for
-CPU/BLAS selection. A transport-independent protocol core implements
+runtime core now links the pinned inference engine and supports server CLI,
+OS environment, and `.env` configuration. A transport-independent protocol core implements
 readiness, bounded turn/text state, and shared inference admission. The local
 WebSocket service includes HTTP discovery, status, model, and persona catalog
 endpoints. Persona asset operations are implemented locally; Docker runtime,
@@ -124,6 +124,14 @@ For planned real-time listening, see
 defines separate development tracks for a playback client over the current
 WebSocket PCM API and a future WebRTC media transport. Neither playback client
 nor WebRTC transport is implemented yet.
+For the reported audio gaps and the measurements needed to identify their
+cause before choosing a fix, see
+[`docs/realtime-playback-buffering-issue.md`](docs/realtime-playback-buffering-issue.md).
+The proposed resolution is documented in
+[`docs/dialogue-delivery-mode-plan.md`](docs/dialogue-delivery-mode-plan.md):
+dialogue delivery by default, with current chunk streaming retained as an
+explicit real-time mode. This remains a proposal until implemented and
+verified.
 
 ## Runtime baseline and dependency chain
 
@@ -223,8 +231,11 @@ listening acceptance must confirm it before it is described as guaranteed.
 - Segment text into paragraphs by default, with sentence segmentation as the
   configurable alternative. Split oversized segments at word boundaries where
   possible.
-- Start synthesis incrementally as text arrives; stream each generated frame
-  rather than waiting for the entire turn.
+- Support dialogue delivery by default: finish each flushed text segment
+  before sending that segment's audio. Preserve chunk-as-produced delivery as
+  an explicit `realtime` mode for systems prioritizing first-audio latency.
+  Neither mode may buffer without a bound, and dialogue mode must state the
+  wait/continuity tradeoff between segments.
 - Keep network I/O responsive while native generation runs. Run native work
   through an appropriate worker/thread boundary so turn controls and client
   messages continue to be processed.
@@ -288,7 +299,8 @@ Host devices and applications
 
 - Loads model files once, verifies runtime readiness, and owns persona
   conditioning and inference turn state.
-- Accepts text incrementally and returns generated frames for that turn.
+- Accepts text incrementally and returns generated audio according to the
+  selected dialogue or realtime delivery mode.
 - Owns queue bounds, concurrency policy, errors, health, and cancellation
   semantics at the inference boundary.
 - Runs the CPU backend only and honors configured CPU thread settings.
@@ -359,7 +371,10 @@ binary frame metadata, ordering, size limits, duplicate/unknown turn handling,
 single-inference concurrency, and error codes. Every audio frame and turn event
 is associated with a turn ID. Authentication, TLS, asset catalogs, and
 production disconnect/restart acceptance remain open for later phases.
-The local executable bounds queued audio to 1 MiB per connection by default;
+WebSocket `start.delivery_mode` selects `dialogue` (default) or `realtime`;
+dialogue segments are bounded to 1 MiB before transmission and conclude with
+`segment_ready`. The local executable bounds queued audio to 1 MiB per
+connection by default;
 `--max-audio-queue-bytes` can configure that limit from 64 KiB to 64 MiB for
 deployment needs and focused acceptance checks.
 The WebSocket idle timeout defaults to 300 seconds and can be set with
@@ -531,6 +546,14 @@ The server process accepts `SURA_BACKEND=cpu` or `SURA_BACKEND=blas` for its
 single initialized runtime. It does not choose a different backend by output
 mode. The mode-based selection described above applies to the standalone
 development CLI only.
+
+For local development, `./build/sura-server` uses documented local asset
+fallbacks and default listener settings. To save host-specific paths and
+performance settings, copy [`.env.example`](.env.example) to `.env`; the server
+loads it automatically from the working directory. Explicit CLI options take
+precedence over OS environment variables, which take precedence over `.env`.
+See the [interface reference](docs/interface-reference.md#runtime-environment-and-env)
+for supported `SURA_*` keys and `--env-file` usage.
 
 Install the development package for the BLAS library first. For OpenBLAS, use a
 separate build directory and select the OpenBLAS vendor explicitly:
