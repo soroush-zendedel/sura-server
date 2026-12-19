@@ -98,6 +98,42 @@ queue. Realtime mode has no `segment_ready` event, so text/audio association is
 reported as unavailable in that mode. The server requires every selected persona/profile to exist in its
 catalog. Audio remains 24 kHz mono signed PCM16.
 
+## Browser playback through the WebRTC prototype
+
+The optional `webrtc-gateway.py` tool adapts the existing server WebSocket API
+for a browser. Its page loads the server persona/profile catalog, lets each
+dialogue line select a speaker and enter text, and plays the ordered
+conversation. WebSocket continues to carry turn controls, generated PCM, and
+`segment_ready` text/profile metadata between the gateway and `sura-server`;
+the gateway forwards audio as WebRTC media and captions over a data channel.
+Before sending text upstream, it normalizes line endings and collapses
+repeated blank-line separators into one paragraph boundary. The browser
+connection can play multiple conversations sequentially. Save and reload a
+version 1 JSON history, preload one with `--conversation-file`, or export a
+readable HTML transcript. Conversations autosave to a local SQLite database;
+the gateway also exposes `POST /api/current/messages` so another script can
+append a message to the selected conversation and see it appear in the page.
+As audio segments arrive, the matching chat message is highlighted as playing;
+the page has no floating caption overlay. Each message has a Play button for
+listening to that message alone; it changes to Stop while that message is
+active. The composer Play/Stop button controls the
+full conversation. Clicking Send adds a message with zero pause afterward;
+holding Send sets that message's pause from the hold duration (up to 60 seconds).
+The pause can be edited later from the message information or edit menu. The
+compact top bar has Status and Messages buttons, including received captions;
+history, file actions, and the default pause are in the hamburger menu. The
+composer is one compact row with a persona/emotion picker and Play on the left,
+the message field in the center, and Send on the right. Holding Send shows a
+small live duration hint. Click
+the conversation title to rename it; a message's ellipsis/right-click menu can
+edit, insert, or delete it. Stop pauses local playback immediately and requests
+gateway cancellation; the composer remains busy until the gateway reports a
+terminal status because native inference may need to return first.
+Override the database location with `--conversation-db`. This does not add
+WebRTC to the C++ server and remains a local development prototype. See [the gateway
+guide](../docs/webrtc-gateway.md) for the JSON shape, optional dependencies,
+launch commands, HTTP API, limits, and current verification.
+
 ## Test ordered persona and emotion changes
 
 `websocket-profile-switch-test.py` behaves as a client: it reads the live

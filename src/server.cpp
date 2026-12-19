@@ -392,6 +392,7 @@ json::object info_document(const SharedServer & server) {
     json::object asset_paths{{"models_search_directory", server.models_search_directory},
                              {"talker_model_directory", std::filesystem::path(server.talker_path).parent_path().string()},
                              {"codec_model_directory", std::filesystem::path(server.codec_path).parent_path().string()},
+                             {"cache_directory", server.cache_dir},
                              {"personas_directory", server.personas_directory},
                              {"talker_model", server.talker_path}, {"codec_model", server.codec_path}};
     json::object refresh_status;

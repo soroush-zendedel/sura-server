@@ -4,9 +4,14 @@
 
 Track A is implemented locally: `tools/realtime-playback.py` plays incoming
 PCM from `/v1/tts` and supports ordered multi-profile dialogue lines with
-inserted silence. Track B, a WebRTC media transport, remains future work. The
-server currently sends turn-associated mono 24 kHz signed 16-bit PCM over
-WebSocket `/v1/tts`. Product requirements and acceptance criteria remain authoritative in the
+inserted silence. Track B has a local development prototype:
+`tools/webrtc-gateway.py` bridges a browser WebRTC peer to the existing
+WebSocket API and `tools/webrtc-player.html` loads server profiles and plays
+multi-speaker conversations with captions. A peer can play sequential
+conversations over its persistent media track. This does not add WebRTC to the
+C++ service. Browser/network acceptance remains open. The server currently
+sends turn-associated mono 24 kHz signed 16-bit PCM
+over WebSocket `/v1/tts`. Product requirements and acceptance criteria remain authoritative in the
 [main README](../README.md), and the current wire contract is in the
 [WebSocket protocol guide](websocket-protocol.md).
 
@@ -19,9 +24,9 @@ source of turn controls and audio until a separate transport is designed and
 accepted.
 
 The two tracks are separate. The WebSocket client exercises the current
-endpoint directly. WebRTC remains a possible additional server transport for
-interoperable, low-latency media playback; it does not replace or silently
-change WebSocket behavior.
+endpoint directly. The WebRTC gateway is an adapter and does not replace or
+silently change WebSocket behavior. See the [gateway guide](webrtc-gateway.md)
+for the path between the browser, gateway, and server.
 
 ## Track A: playback client for existing WebSocket API
 
@@ -81,35 +86,34 @@ requires it.
 
 ### Scope
 
-Design and implement WebRTC as a separate real-time media transport only after
-Track A provides a listening baseline. WebRTC would carry generated audio to
-standard WebRTC clients, with the server or a companion gateway adapting the
-existing PCM frames into timed media. Preserve WebSocket for turn control and
-existing clients unless a later protocol decision explicitly changes that
-contract.
+The current prototype carries generated audio to a browser through a
+companion gateway that adapts the existing PCM frames into timed media.
+Preserve WebSocket for turn control and existing clients unless a later
+protocol decision explicitly changes that contract. The prototype is for local
+development and does not establish a production server transport.
 
-The implementation placement is open: native WebRTC inside `sura-server`, a
-companion gateway consuming its WebSocket API, or another architecture must
-be evaluated against packaging complexity, latency, resource use, and
-operational boundaries. Do not choose an SDK, signaling protocol, codec, or
-gateway until a design review records current platform support, license,
-maintenance, and interoperability evidence.
+The current implementation placement is a companion gateway consuming the
+WebSocket API. Reconsider native WebRTC inside `sura-server` only if measured
+deployment needs justify the additional coupling. The current prototype uses
+aiortc, gateway-initiated offer/answer signaling through local HTTP, RTP/Opus audio, and
+a data channel for commands/captions. Review supported platforms, maintenance,
+and interoperability before treating those choices as production decisions.
 
-When a generated dialogue segment is sent over WebRTC, deliver its flushed
-text and active persona/profile as subtitle/caption metadata associated with
-that segment's audio timing. Evaluate an appropriate timed metadata or data
-channel mechanism during protocol design; do not rely on clients guessing text
-from turn controls or reconstructing segment boundaries from audio pauses.
+The prototype forwards each WebSocket `segment_ready` event as caption JSON on
+the data channel before forwarding that segment's PCM to the WebRTC track. The
+caption includes text, persona/profile, and the sample offset in the upstream
+24 kHz stream. Precise caption/audio synchronization across independently
+delivered RTP and data-channel packets still needs measurement.
 
-### Design decisions before implementation
+### Remaining design decisions
 
-- Define signaling and session lifecycle, including how a client associates
-  a WebRTC session with a WebSocket turn and persona/profile controls.
-- Define whether WebSocket carries control only or remains the complete
-  fallback transport, and how disconnect/cancel propagates across transports.
-- Select codec and packetization based on target-client support and measured
-  latency/quality. Document sample-rate conversion, if any, and its cost.
-- Define jitter buffering, packet loss behavior, timestamps, end-of-turn,
+- Verify signaling and session lifecycle and how clients associate browser
+  sessions with upstream WebSocket turn IDs.
+- Decide whether the WebSocket bridge remains the fallback transport and
+  measure disconnect/cancel propagation across both connections.
+- Measure codec, packetization, and 24-to-48 kHz sample-rate conversion
+  quality, latency, and cost on target clients.
+- Verify jitter buffering, packet loss behavior, timestamps, end-of-turn,
   silence, and profile-boundary behavior.
 - Define ICE configuration and the deployment network requirements. Keep
   endpoints private by default; specify authentication, authorization, TLS,
@@ -120,22 +124,29 @@ from turn controls or reconstructing segment boundaries from audio pauses.
 - Decide whether media sessions share the existing single-inference
   admission policy; expose busy/error behavior consistently.
 
-### Implementation sequence
+### Implementation and follow-up sequence
 
-1. Prototype the selected WebRTC library/gateway with prerecorded PCM to
-   validate target-client interoperability and deployment requirements.
-2. Connect a live WebSocket turn to the media sender with bounded queues and
-   explicit timestamps; maintain cancellation fences and frame ordering.
-3. Add signaling/session API and document configuration in the main README
-   and `docs/interface-reference.md` in the same change.
-4. Add focused tests for media lifecycle, slow receivers, cancellation,
-   disconnect recovery, and resource bounds; then run model-backed listening
-   and latency checks.
+1. Implemented prototype: local browser offer/answer signaling, a live WebSocket
+   dialogue turn, bounded PCM FIFO, paced WebRTC audio, and text/profile
+   captions on a data channel.
+2. Verify browser interoperability, playback continuity, caption timing,
+   cancellation, slow receiver behavior, disconnect cleanup, and resource
+   bounds with valid model assets.
+3. Decide whether this remains a companion gateway or whether deployment
+   requirements justify a different placement. Define TLS, authentication,
+   origin policy, ICE/TURN, and supported network boundaries before any
+   non-local exposure.
+4. Update server interface documentation only if a future decision adds
+   WebRTC behavior to the C++ service itself.
 
 ### Acceptance
 
-- At least one documented target client can play generated speech while the
-  turn is still being synthesized.
+- The local browser prototype establishes a WebRTC session and can relay a
+  live WebSocket dialogue turn. Blank-line-separated paragraphs allow earlier
+  segments to play before the final paragraph finishes synthesis. A single
+  paragraph is sent as one completed segment. Firefox 141 headless and an
+  aiortc peer both established local sessions after the gateway became the
+  offerer. Browser/model-backed audio verification remains outstanding.
 - Audio timing and continuity are acceptable under the documented network
   conditions; first audible audio and end-to-end delay are measured.
 - Persona/profile changes, explicit silence, turn completion, cancellation,

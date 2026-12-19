@@ -122,9 +122,19 @@ service is an HTTP/WebSocket API and does not implement MCP.
 For local real-time listening, see
 [`docs/realtime-playback-plan.md`](docs/realtime-playback-plan.md), which
 now records the implemented Python playback client over the current WebSocket
-PCM API and the separate future WebRTC transport track. Run
+PCM API and the local WebRTC gateway prototype. Run
 `python3 tools/realtime-playback.py --help` for playback options; setup and
 dialogue-listening examples are in [`tools/README.md`](tools/README.md).
+An optional local WebRTC development gateway bridges that same WebSocket API
+to browser RTP audio and data-channel captions. Its local conversation page
+loads the server's persona/profile catalog and supports sequential
+multi-speaker lines over one peer session, highlighting the active dialogue
+message inline as its audio segment arrives and allowing individual messages
+to be played alone. Its relationship to the server
+protocol, autosaved named conversations, the local HTTP message API, JSON
+import/export, setup, and prototype limits are
+documented in [`docs/webrtc-gateway.md`](docs/webrtc-gateway.md); it is not
+part of the server runtime or production interface.
 For the original audio-gap diagnosis and the reason dialogue delivery was
 added, see
 [`docs/realtime-playback-buffering-issue.md`](docs/realtime-playback-buffering-issue.md).
@@ -382,6 +392,34 @@ subtitle or caption use. The local executable bounds queued audio to 1 MiB per
 connection by default;
 `--max-audio-queue-bytes` can configure that limit from 64 KiB to 64 MiB for
 deployment needs and focused acceptance checks.
+
+### WebSocket and WebRTC relationship
+
+WebSocket v1 remains the server's control and inference API: clients start and
+control turns there, and receive dialogue metadata plus framed PCM audio. The
+optional `tools/webrtc-gateway.py` prototype connects to that existing API and
+adapts its output for browser playback. It sends a generated segment's
+`segment_ready` text/profile over a WebRTC data channel and its PCM as paced
+WebRTC audio media. Browser offer/answer signaling terminates at the gateway;
+the C++ server and `qwentts.cpp` do not implement WebRTC. This keeps the server
+protocol reusable for Python, native, and other WebSocket clients while
+allowing a separate browser media transport. The gateway is loopback-only by
+default and has not met production security/network acceptance criteria; see
+the [gateway guide](docs/webrtc-gateway.md).
+
+The gateway page uses a compact messaging layout: the composer is a single row
+with a persona/emotion picker and conversation playback on the left, the text
+field in the center, and Send on the right; its content aligns with the top
+bar. Each message has its own playback
+control that changes from Play to Stop while its audio is active. A click on
+Send inserts a message with no following pause; holding Send sets the pause
+duration for that message and shows a live duration hint. Status and received captions are available
+from small top-bar buttons, and the conversation default pause and file/history
+actions are in the hamburger menu. Stop pauses browser playback immediately;
+the gateway may take longer to confirm cancellation while native inference
+finishes. See the [interface reference](docs/interface-reference.md#optional-development-webrtc-gateway)
+and [gateway guide](docs/webrtc-gateway.md) for interaction details.
+
 The WebSocket idle timeout defaults to 300 seconds and can be set with
 `--websocket-idle-timeout-seconds`; `0` disables the timeout.
 

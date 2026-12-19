@@ -1,0 +1,1459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sura conversation</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #e8edf0; color: #17212b; }
+    button, select, textarea, input { font: inherit; }
+    input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+    button { border: 0; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    .app { display: flex; flex-direction: column; height: 100vh; max-width: 62rem; margin: auto; background: #f7f9fa; }
+    .topbar { padding: .48rem 1rem; background: #fff; border-bottom: 1px solid #d5dde2; }
+    .topbar-content { display: flex; align-items: center; gap: .75rem; width: 100%; max-width: 52rem; margin: auto; }
+    .brand { flex: 1; min-width: 12rem; }
+    .brand h1 { font-size: 1.15rem; margin: 0; }
+    #conversation-title { padding: 0; background: transparent; color: inherit; font-size: inherit; font-weight: 700; text-align: left; }
+    #conversation-title::after { content: ' ✎'; color: #95a2a8; font-size: .72em; }
+    #conversation-title:hover { color: #17684f; }
+    #conversation-name { width: min(24rem, 55vw); padding: .28rem .4rem; border: 1px solid #9cc8b6; border-radius: .35rem; background: #f7fcfa; color: #17212b; font-size: 1rem; font-weight: 700; }
+    .topbar-tools { display: flex; align-items: center; gap: .35rem; }
+    .topbar-chip, .hamburger { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 2rem; padding: .35rem .55rem; border: 1px solid #dce4e7; border-radius: .65rem; background: #f6f8f9; color: #405159; font-size: .72rem; }
+    .topbar-chip:hover, .hamburger:hover { background: #e8f1ee; }
+    .status-label { display: inline-block; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .status-dot { width: .48rem; height: .48rem; border-radius: 50%; background: #d3a33c; }
+    #status-open[data-state="connected"] .status-dot { background: #27966e; }
+    #status-open[data-state="error"] .status-dot { background: #cf4c4c; }
+    .message-count { display: inline-grid; min-width: 1.1rem; height: 1.1rem; place-items: center; padding: 0 .25rem; border-radius: 1rem; background: #dce8e4; color: #24644f; font-size: .65rem; font-weight: 700; }
+    .hamburger { display: grid; place-items: center; flex: 0 0 2rem; width: 2rem; height: 2rem; min-height: 2rem; padding: 0; line-height: 1; }
+    .hamburger svg { display: block; width: 1rem; height: 1rem; }
+    .server-open { width: 2rem; height: 2rem; padding: 0; }
+    .server-open svg { display: block; width: 1rem; height: 1rem; }
+    .default-pause { display: flex; align-items: center; gap: .55rem; padding: .35rem .65rem; border: 1px solid #d5e0e4; border-radius: .7rem; background: #f3f8f7; color: #42545b; white-space: nowrap; font-size: .78rem; font-weight: 600; }
+    .pause-control { display: flex; align-items: center; gap: .25rem; }
+    .default-pause input { width: 4.2rem; padding: .42rem .45rem; border: 1px solid #b9d1c9; border-radius: .45rem; background: white; color: #17684f; text-align: right; font-size: .95rem; font-weight: 700; }
+    .pause-unit { color: #71817e; font-size: .72rem; font-weight: 500; }
+    #conversation-time { white-space: nowrap; color: #667580; font-size: .72rem; }
+    .menu-window { width: min(34rem, calc(100vw - 2rem)); max-height: min(80vh, 42rem); padding: 1.2rem; border: 0; border-radius: 1rem; background: #fff; color: #17212b; box-shadow: 0 16px 55px #0004; }
+    .menu-window::backdrop { background: #0e2029a8; backdrop-filter: blur(2px); }
+    .menu-window h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+    .drawer-section { display: grid; gap: .55rem; margin: 1rem 0; }
+    .drawer-section label { color: #52616a; font-size: .82rem; font-weight: 650; }
+    .drawer-section select { width: 100%; padding: .65rem; border: 1px solid #cad2d7; border-radius: .55rem; background: #fff; color: #17212b; }
+    .runtime-details { display: grid; grid-template-columns: minmax(8rem, .75fr) minmax(0, 1.5fr); gap: .45rem .8rem; margin: .8rem 0 0; font-size: .78rem; }
+    .runtime-details dt { color: #6a7a80; }
+    .runtime-details dd { min-width: 0; margin: 0; color: #273a40; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+    .restart-note { padding: .65rem; border-radius: .55rem; background: #f3f6f7; color: #55666c; font-size: .78rem; line-height: 1.4; }
+    .drawer-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .drawer-actions button, .dialog-actions button { padding: .58rem .8rem; border-radius: .55rem; background: #edf2f4; color: #24313a; }
+    .drawer-actions .primary, .dialog-actions .primary { background: #287c68; color: white; }
+    .drawer-footer { display: flex; justify-content: flex-end; margin-top: 1.2rem; }
+    .drawer-footer button { padding: .55rem .8rem; border-radius: .55rem; background: #e8edef; color: #33434a; }
+    .message-meta { position: relative; }
+    .message-info, .message-menu-button { width: 1.45rem; height: 1.45rem; display: inline-grid; place-items: center; padding: 0; border: 1px solid #d5e0e4; border-radius: 50%; background: #f5f8f9; color: #62727a; font-size: .72rem; line-height: 1; }
+    .message-info { font-family: Georgia, serif; font-weight: 700; font-style: italic; }
+    .message-info:hover, .message-menu-button:hover { border-color: #9cc8b6; background: #e8f4ef; color: #17684f; }
+    .message-menu-button { border-radius: .4rem; font-size: 1rem; }
+    .message-meta { min-height: 1.55rem; }
+    .message-play { padding: .25rem .55rem; border: 1px solid #d5e0e4; border-radius: 1rem; background: #f5f8f9; color: #35545a; font-size: .68rem; }
+    .message-play:hover:not(:disabled) { background: #dff1e9; color: #17684f; }
+    .message-play.is-playing { border-color: #218b70; background: #218b70; color: white; font-weight: 700; }
+    .message-context { position: fixed; z-index: 50; display: grid; min-width: 11rem; padding: .35rem; border: 1px solid #d5dde2; border-radius: .65rem; background: white; box-shadow: 0 6px 24px #0003; }
+    .message-context[hidden] { display: none; }
+    .message-context button { padding: .6rem .7rem; border-radius: .4rem; background: white; color: #24313a; text-align: left; }
+    .message-context button:hover:not(:disabled) { background: #edf5f2; }
+    .message-context button.delete { color: #b83232; }
+    .editor-dialog { width: min(36rem, calc(100vw - 2rem)); padding: 1.2rem; border: 0; border-radius: 1rem; background: white; color: #17212b; box-shadow: 0 16px 55px #0004; }
+    .editor-dialog::backdrop { background: #0e2029a8; backdrop-filter: blur(2px); }
+    .editor-form { display: grid; gap: .8rem; }
+    .editor-form h2 { margin: 0; font-size: 1.1rem; }
+    .editor-form label { display: grid; gap: .3rem; color: #52616a; font-size: .82rem; font-weight: 650; }
+    .editor-form input, .editor-form select, .editor-form textarea { width: 100%; padding: .65rem; border: 1px solid #ccd5da; border-radius: .55rem; background: #fff; color: #17212b; }
+    .editor-form textarea { min-height: 8rem; resize: vertical; }
+    .editor-form .check-line { display: flex; align-items: center; gap: .45rem; }
+    .editor-form .check-line input { width: auto; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .3rem; }
+    #chat { flex: 1; overflow-y: auto; padding: 1rem max(1rem, calc((100% - 52rem) / 2)); background-color: #dce8e7; background-image: radial-gradient(#b8cbc7 0.6px, transparent .6px); background-size: 12px 12px; }
+    .empty-state { text-align: center; color: #687780; margin: 3rem 1rem; }
+    .message-row { display: flex; align-items: flex-end; gap: .5rem; margin: .8rem 0; }
+    .message-row.right { flex-direction: row-reverse; }
+    .avatar { display: grid; flex: 0 0 2.4rem; width: 2.4rem; height: 2.4rem; place-items: center; border-radius: 50%; color: white; font-weight: 700; box-shadow: 0 1px 3px #0003; }
+    .bubble { max-width: min(80%, 38rem); min-width: 8rem; padding: .65rem .85rem .5rem; border-radius: 1rem 1rem 1rem .25rem; background: #fff; box-shadow: 0 1px 2px #0002; overflow-wrap: anywhere; }
+    .right .bubble { border-radius: 1rem 1rem .25rem 1rem; background: #d7f4e4; }
+    .message-row.playing .bubble { outline: 2px solid #218b70; box-shadow: 0 0 0 4px #218b7026, 0 3px 12px #0002; }
+    .speaker { margin-bottom: .25rem; font-size: .78rem; font-weight: 700; color: #52616a; }
+    .message-text { white-space: pre-wrap; line-height: 1.4; }
+    .message-meta { display: flex; justify-content: flex-end; align-items: center; gap: .5rem; margin-top: .35rem; text-align: right; color: #73818a; font-size: .68rem; }
+    .playing-indicator { display: none; padding: .14rem .45rem; border-radius: 1rem; background: #218b70; color: white; font-size: .64rem; font-weight: 700; letter-spacing: .02em; }
+    .message-row.playing .playing-indicator { display: inline-flex; }
+    .audio-message { max-width: 34rem; margin: .9rem 0 .9rem 2.9rem; padding: .7rem; border: 1px solid #c5d6d2; border-radius: .8rem; background: #f7fbfa; box-shadow: 0 1px 3px #0002; }
+    .audio-message-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .45rem; color: #35545a; font-size: .78rem; font-weight: 700; }
+    .audio-message audio { display: block; width: 100%; height: 2.4rem; }
+    .audio-message-controls { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-top: .35rem; }
+    .audio-message-controls label { display: flex; align-items: center; gap: .35rem; color: #62727a; font-size: .72rem; }
+    .audio-message-controls select, .audio-message-controls button { padding: .3rem .5rem; border: 1px solid #d5e0e4; border-radius: .45rem; background: #fff; color: #35545a; font-size: .72rem; }
+    .composer-wrap { padding: .45rem 1rem; background: #fff; border-top: 1px solid #d5dde2; }
+    .composer { width: 100%; max-width: 52rem; margin: auto; }
+    .composer-row { display: grid; grid-template-columns: minmax(5rem, auto) auto minmax(0, 1fr) auto; align-items: center; gap: .4rem; }
+    #speaker-picker-button, #turn-button, #send-message { height: 2.7rem; border-radius: .65rem; font-size: .82rem; font-weight: 650; }
+    #speaker-picker-button { display: flex; align-items: center; gap: .4rem; min-width: 0; max-width: 11rem; padding: .35rem .55rem; border: 1px solid #d5e0e4; background: #f5f8f9; color: #344a52; text-align: left; }
+    .speaker-dot { flex: 0 0 .65rem; width: .65rem; height: .65rem; border-radius: 50%; background: #72828a; }
+    .speaker-selection { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #turn-button { min-width: 2.9rem; padding: .35rem .55rem; background: #e8eff1; color: #344a52; }
+    .composer textarea { width: 100%; min-width: 0; height: 2.7rem; min-height: 2.7rem; resize: none; overflow-y: auto; margin: 0; padding: .55rem .65rem; border: 1px solid #ccd5da; border-radius: .65rem; background: #fff; color: #17212b; font: inherit; font-size: .9rem; line-height: 1.4; }
+    .send-wrap { position: relative; }
+    #send-message { min-width: 4.1rem; padding: .4rem .7rem; background: #287c68; color: white; touch-action: none; user-select: none; }
+    #send-message.holding { background: #195b4b; box-shadow: 0 0 0 3px #218b7033; }
+    .hold-indicator { position: absolute; right: 0; bottom: calc(100% + .4rem); z-index: 3; padding: .28rem .5rem; border-radius: .45rem; background: #243b3a; color: #fff; font-size: .7rem; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 2px 8px #0003; pointer-events: none; }
+    .hold-indicator[hidden] { display: none; }
+    .speaker-picker { width: min(22rem, calc(100vw - 2rem)); }
+    .speaker-picker form { display: grid; gap: .8rem; }
+    .speaker-picker label { display: grid; gap: .3rem; color: #52616a; font-size: .82rem; font-weight: 650; }
+    .speaker-picker select { width: 100%; padding: .65rem; border: 1px solid #cad2d7; border-radius: .55rem; background: #fff; color: #17212b; }
+    #turn-button.active { background: #cf4c4c; color: white; }
+    #turn-button:disabled { opacity: .58; }
+    .activity-window { display: flex; flex-direction: column; width: min(38rem, calc(100vw - 2rem)); overflow: hidden; }
+    .activity-window:not([open]) { display: none; }
+    .activity-tabs { display: flex; gap: .4rem; margin-bottom: .75rem; }
+    .activity-tabs button { padding: .45rem .7rem; border-radius: 1rem; background: #edf2f4; color: #405159; font-size: .78rem; }
+    .activity-tabs button[aria-selected="true"] { background: #287c68; color: white; }
+    .activity-log { display: grid; flex: 1 1 auto; gap: .4rem; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 0; margin: 0; list-style: none; }
+    .activity-log li { padding: .55rem .65rem; border-radius: .55rem; background: #f3f6f7; color: #405159; font-size: .8rem; overflow-wrap: anywhere; }
+    .activity-log time { display: block; margin-bottom: .15rem; color: #829098; font-size: .66rem; }
+    .activity-log .error { background: #fff0ef; color: #a52c2c; }
+    #hidden-audio { display: none; }
+    #file-input { display: none; }
+    @media (max-width: 42rem) {
+      .app { height: 100dvh; }
+      .topbar-content { gap: .4rem; }
+      .brand { min-width: 0; }
+      #conversation-title { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .topbar-tools { gap: .2rem; }
+      #status-label, #messages-open > span:first-child { display: none; }
+      .topbar-chip { padding: .3rem .4rem; }
+      .composer-row { grid-template-columns: minmax(4.5rem, auto) auto minmax(3rem, 1fr) auto; gap: .3rem; }
+      #speaker-picker-button { max-width: 7.2rem; padding: .3rem .4rem; }
+      #send-message { min-width: 3.6rem; padding: .35rem .5rem; }
+      .bubble { max-width: 84%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-content">
+        <div class="brand">
+          <h1>
+            <button id="conversation-title" type="button" title="Click to rename conversation">Sura conversation</button>
+            <input id="conversation-name" maxlength="120" aria-label="Conversation name" hidden disabled>
+          </h1>
+        </div>
+        <div class="topbar-tools">
+          <button id="status-open" class="topbar-chip" type="button" aria-haspopup="dialog" title="System status">
+            <span class="status-dot"></span><span id="status-label" class="status-label">Connecting</span>
+          </button>
+          <button id="messages-open" class="topbar-chip" type="button" aria-haspopup="dialog" title="System messages">
+            <span>Messages</span><span id="message-count" class="message-count">0</span>
+          </button>
+          <button id="server-open" class="topbar-chip server-open" type="button" aria-label="Server settings" aria-haspopup="dialog" title="Server settings">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 1.5h3l.4 1.6 1.3.8 1.6-.4 1.5 2.6-1.2 1.2v1.5l1.2 1.2-1.5 2.6-1.6-.4-1.3.8-.4 1.6h-3l-.4-1.6-1.3-.8-1.6.4-1.5-2.6 1.2-1.2V7.3L1.7 6.1l1.5-2.6 1.6.4 1.3-.8z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          </button>
+          <button id="hamburger" class="hamburger" type="button" aria-label="Open conversation history and files" aria-haspopup="dialog" title="History and files">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 8h12M2 12.5h12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="chat" aria-live="polite">
+      <p class="empty-state" id="empty-state">Add dialogue messages below, then press Play in the composer.</p>
+    </main>
+
+    <section class="composer-wrap" aria-label="Compose a dialogue message">
+      <div class="composer">
+        <div class="composer-row">
+          <button id="speaker-picker-button" type="button" aria-haspopup="dialog" disabled title="Choose persona and emotion">
+            <span class="speaker-dot"></span><span id="speaker-selection" class="speaker-selection">Choose voice</span>
+          </button>
+          <button id="turn-button" type="button" aria-label="Play conversation" title="Play conversation" disabled>▶</button>
+          <textarea id="message-text" placeholder="Write a message… (Ctrl+Enter to send)" disabled></textarea>
+          <div class="send-wrap">
+            <button id="send-message" type="button" disabled title="Click to send · hold to set the pause after this message">Send</button>
+            <span id="send-hold-indicator" class="hold-indicator" role="status" hidden>Pause after: 0 ms</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="speaker-picker" class="menu-window speaker-picker" aria-labelledby="speaker-picker-title">
+    <form method="dialog">
+      <h2 id="speaker-picker-title">Choose speaker</h2>
+      <label for="persona">Persona<select id="persona" aria-label="Persona" disabled></select></label>
+      <label for="emotion">Emotion<select id="emotion" aria-label="Emotion" disabled></select></label>
+      <div class="dialog-actions"><button class="primary" value="done">Done</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="app-menu" class="menu-window" aria-labelledby="app-menu-title">
+    <h2 id="app-menu-title">Conversation and files</h2>
+    <div class="drawer-section">
+      <label for="conversation-list">Conversation history</label>
+      <select id="conversation-list" aria-label="Saved conversations" disabled></select>
+      <div id="conversation-time"></div>
+      <div class="drawer-actions">
+        <button id="new-conversation" type="button" disabled>New conversation</button>
+      </div>
+    </div>
+    <div class="drawer-section">
+      <label class="default-pause" for="default-silence">Default pause
+        <span class="pause-control">
+          <input id="default-silence" type="number" list="pause-suggestions" min="0" max="60000" step="1" value="650" aria-label="Default pause between messages in milliseconds">
+          <span class="pause-unit">ms</span>
+        </span>
+      </label>
+      <small>Used by messages whose pause is set to the conversation default.</small>
+    </div>
+    <div class="drawer-section">
+      <label>Import and export</label>
+      <div class="drawer-actions">
+        <button id="load-json" type="button">Load JSON</button>
+        <button id="open-database" type="button">Open SQLite database</button>
+        <button id="save-json" class="primary" type="button" disabled>Save JSON</button>
+        <button id="save-html" type="button" disabled>Save HTML</button>
+        <button id="save-audio" type="button" disabled>Save conversation WAV</button>
+        <button id="reconnect" type="button" hidden>Reconnect</button>
+      </div>
+      <input id="file-input" type="file" accept=".json,application/json">
+      <input id="database-file-input" type="file" accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3" hidden>
+    </div>
+    <div class="drawer-footer"><button id="close-menu" type="button">Close</button></div>
+  </dialog>
+
+  <dialog id="server-window" class="menu-window" aria-labelledby="server-window-title">
+    <h2 id="server-window-title">Sura server</h2>
+    <div class="drawer-section">
+      <label for="delivery-mode">Audio delivery mode</label>
+      <select id="delivery-mode">
+        <option value="dialogue">Dialogue · complete each message before playback</option>
+        <option value="realtime">Realtime · stream audio as it is generated</option>
+      </select>
+      <small>This mode is selected for each new turn.</small>
+      <small>Dialogue mode includes segment text captions; realtime mode prioritizes immediate chunk delivery.</small>
+    </div>
+    <p class="restart-note">Backend, CPU threads, model folders, and persona folders are fixed when sura-server starts. These live values are shown below; change them in the server launch configuration and restart sura-server to apply changes.</p>
+    <dl id="server-runtime-details" class="runtime-details"><dt>Loading</dt><dd>Reading /v1/info…</dd></dl>
+    <div class="drawer-footer"><button id="close-server" type="button">Close</button></div>
+  </dialog>
+
+  <datalist id="pause-suggestions"></datalist>
+
+  <dialog id="activity-window" class="menu-window activity-window" aria-labelledby="activity-title">
+    <h2 id="activity-title">System status</h2>
+    <div class="activity-tabs" role="tablist" aria-label="System activity">
+      <button id="status-tab" type="button" role="tab" aria-selected="true">Status</button>
+      <button id="messages-tab" type="button" role="tab" aria-selected="false">Messages</button>
+    </div>
+    <ol id="status-log" class="activity-log" role="log" aria-label="System status history"></ol>
+    <ol id="messages-log" class="activity-log" role="log" aria-label="System messages" hidden></ol>
+    <div class="drawer-footer"><button id="close-activity" type="button">Close</button></div>
+  </dialog>
+
+  <div id="message-context" class="message-context" role="menu" hidden>
+    <button type="button" role="menuitem" data-message-action="edit">Edit message</button>
+    <button type="button" role="menuitem" data-message-action="before">Insert before</button>
+    <button type="button" role="menuitem" data-message-action="after">Insert after</button>
+    <button type="button" role="menuitem" class="delete" data-message-action="delete">Delete message</button>
+  </div>
+
+  <dialog id="message-editor" class="editor-dialog" aria-labelledby="message-editor-title">
+    <form id="message-form" class="editor-form">
+      <h2 id="message-editor-title">Edit message</h2>
+      <label>Persona<select id="edit-persona" required></select></label>
+      <label>Emotion<select id="edit-emotion" required></select></label>
+      <label>Message<textarea id="edit-text" required></textarea></label>
+      <label>Pause after this message in milliseconds<input id="edit-silence" type="number" list="pause-suggestions" min="0" max="60000" step="1" placeholder="Use default"></label>
+      <div class="dialog-actions">
+        <button type="button" data-close-dialog>Cancel</button>
+        <button class="primary" type="submit">Save message</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="pause-editor" class="editor-dialog" aria-labelledby="pause-editor-title">
+    <form id="pause-form" class="editor-form">
+      <h2 id="pause-editor-title">Pause after this message</h2>
+      <p id="pause-message-summary"></p>
+      <label>Pause duration in milliseconds<input id="pause-value" type="number" list="pause-suggestions" min="0" max="60000" step="1" required></label>
+      <label class="check-line"><input id="pause-inherit" type="checkbox"> Use conversation default (<span id="pause-default-value">650</span> ms)</label>
+      <p id="pause-note"></p>
+      <div class="dialog-actions">
+        <button type="button" data-close-dialog>Cancel</button>
+        <button class="primary" type="submit">Apply</button>
+      </div>
+    </form>
+  </dialog>
+
+  <audio id="hidden-audio" autoplay></audio>
+
+  <script>
+    const chat = document.querySelector('#chat');
+    const SAMPLE_RATE_FOR_UI = 24000;
+    const personaSelect = document.querySelector('#persona');
+    const emotionSelect = document.querySelector('#emotion');
+    const speakerPickerButton = document.querySelector('#speaker-picker-button');
+    const speakerSelection = document.querySelector('#speaker-selection');
+    const speakerDot = document.querySelector('.speaker-dot');
+    const speakerPicker = document.querySelector('#speaker-picker');
+    const messageText = document.querySelector('#message-text');
+    const sendButton = document.querySelector('#send-message');
+    const sendHoldIndicator = document.querySelector('#send-hold-indicator');
+    const defaultSilence = document.querySelector('#default-silence');
+    const turnButton = document.querySelector('#turn-button');
+    const audio = document.querySelector('#hidden-audio');
+    const statusOpen = document.querySelector('#status-open');
+    const statusLabel = document.querySelector('#status-label');
+    const messagesOpen = document.querySelector('#messages-open');
+    const serverOpen = document.querySelector('#server-open');
+    const serverWindow = document.querySelector('#server-window');
+    const serverRuntimeDetails = document.querySelector('#server-runtime-details');
+    const deliveryModeSelect = document.querySelector('#delivery-mode');
+    const databaseFileInput = document.querySelector('#database-file-input');
+    const messageCount = document.querySelector('#message-count');
+    const activityWindow = document.querySelector('#activity-window');
+    const activityTitle = document.querySelector('#activity-title');
+    const statusLog = document.querySelector('#status-log');
+    const messagesLog = document.querySelector('#messages-log');
+    const saveJsonButton = document.querySelector('#save-json');
+    const saveHtmlButton = document.querySelector('#save-html');
+    const saveAudioButton = document.querySelector('#save-audio');
+    const openDatabaseButton = document.querySelector('#open-database');
+    const fileInput = document.querySelector('#file-input');
+    const reconnectButton = document.querySelector('#reconnect');
+    const conversationList = document.querySelector('#conversation-list');
+    const conversationName = document.querySelector('#conversation-name');
+    const conversationTime = document.querySelector('#conversation-time');
+    const newConversationButton = document.querySelector('#new-conversation');
+    const conversationTitle = document.querySelector('#conversation-title');
+    const appMenu = document.querySelector('#app-menu');
+    const hamburger = document.querySelector('#hamburger');
+    const messageContext = document.querySelector('#message-context');
+    const messageEditor = document.querySelector('#message-editor');
+    const messageForm = document.querySelector('#message-form');
+    const editPersona = document.querySelector('#edit-persona');
+    const editEmotion = document.querySelector('#edit-emotion');
+    const editText = document.querySelector('#edit-text');
+    const editSilence = document.querySelector('#edit-silence');
+    const pauseEditor = document.querySelector('#pause-editor');
+    const pauseForm = document.querySelector('#pause-form');
+    const pauseValue = document.querySelector('#pause-value');
+    const pauseInherit = document.querySelector('#pause-inherit');
+    const pauseSuggestions = document.querySelector('#pause-suggestions');
+    const statusEntries = [];
+    const systemMessages = [];
+    let contextMessageIndex = null;
+    let editorState = null;
+    let pauseMessageIndex = null;
+    let skipTitleBlur = false;
+    let sendPointerStartedAt = null;
+    let suppressSendClick = false;
+    let sendHoldTimer = null;
+    let catalog;
+    let peer;
+    let channel;
+    let remoteStream;
+    let currentSessionId = null;
+    let savedAudioMessages = [];
+    let audioExportTitle = 'Conversation audio';
+    let audioExportAvailable = false;
+    let deliveryMode = localStorage.getItem('sura-webrtc-delivery-mode') || 'dialogue';
+    let messages = [];
+    let persistedMessages = [];
+    let turnActive = false;
+    let stopRequested = false;
+    let playingMessageIndex = null;
+    let captionMessageCursor = 0;
+    let activeMessageIndices = null;
+    let conversationId = null;
+    let lastEdited = null;
+    let dirty = false;
+    let saveTimer = null;
+    let editRevision = 0;
+    const personaSides = new Map();
+
+    for (let milliseconds = 0; milliseconds <= 5000; milliseconds += 50) {
+      pauseSuggestions.append(new Option(`${milliseconds} ms`, String(milliseconds)));
+    }
+    for (let milliseconds = 6000; milliseconds <= 60000; milliseconds += 1000) {
+      pauseSuggestions.append(new Option(`${milliseconds} ms`, String(milliseconds)));
+    }
+
+    function renderActivityLog(kind) {
+      const entries = kind === 'status' ? statusEntries : systemMessages;
+      const target = kind === 'status' ? statusLog : messagesLog;
+      target.replaceChildren(...entries.map(entry => {
+        const row = document.createElement('li');
+        if (entry.error) row.classList.add('error');
+        const time = document.createElement('time');
+        time.dateTime = entry.time.toISOString();
+        time.textContent = entry.time.toLocaleTimeString();
+        const text = document.createElement('span');
+        text.textContent = entry.text;
+        row.append(time, text);
+        return row;
+      }));
+      target.scrollTop = target.scrollHeight;
+    }
+
+    function appendActivity(kind, text, error = false) {
+      const entries = kind === 'status' ? statusEntries : systemMessages;
+      entries.push({ time: new Date(), text, error });
+      if (entries.length > 200) entries.shift();
+      if (kind === 'message') messageCount.textContent = entries.length;
+      if (activityWindow.open && ((kind === 'status' && !statusLog.hidden) ||
+          (kind === 'message' && !messagesLog.hidden))) renderActivityLog(kind);
+    }
+
+    function setConnectionStatus(text) {
+      statusLabel.textContent = text.includes('Connected') ? 'Connected'
+        : text.startsWith('Turn ') ? text.slice(5)
+        : text.toLowerCase().includes('error') || text.toLowerCase().includes('failed') ? 'Issue'
+        : text.length > 18 ? text.slice(0, 17) + '…' : text;
+      statusOpen.title = text;
+      statusOpen.dataset.state = /connected/i.test(text) ? 'connected'
+        : /error|failed|issue/i.test(text) ? 'error' : 'working';
+      appendActivity('status', text, /error|failed/i.test(text));
+    }
+
+    function renderServerInfo(info) {
+      const runtime = info.runtime || {};
+      const assets = info.asset_paths || {};
+      const threadText = setting => setting?.mode === 'explicit'
+        ? `${setting.count} explicit` : 'Automatic';
+      const frames = runtime.stream_frames === 'engine_default' ? 'Engine default' : runtime.stream_frames;
+      const entries = [
+        ['State', info.status?.state || 'Unknown'],
+        ['Backend', runtime.backend || 'Unknown'],
+        ['Talker threads', threadText(runtime.talker_threads)],
+        ['Codec threads', threadText(runtime.codec_threads)],
+        ['Stream frames', frames ?? 'Unknown'],
+        ['Conditioning', runtime.reference_conditioning || 'Unknown'],
+        ['Models folder', assets.models_search_directory || 'Not reported'],
+        ['Conditioning cache', assets.cache_directory || 'Not reported'],
+        ['Talker model', assets.talker_model || 'Not reported'],
+        ['Codec model', assets.codec_model || 'Not reported'],
+        ['Persona folder', assets.personas_directory || 'Not reported']
+      ];
+      serverRuntimeDetails.replaceChildren(...entries.flatMap(([label, value]) => {
+        const term = document.createElement('dt');
+        term.textContent = label;
+        const detail = document.createElement('dd');
+        detail.textContent = String(value);
+        return [term, detail];
+      }));
+    }
+
+    function appendSystemMessage(text, error = false) {
+      appendActivity('message', text, error);
+    }
+
+    function openActivity(kind) {
+      const showStatus = kind === 'status';
+      statusLog.hidden = !showStatus;
+      messagesLog.hidden = showStatus;
+      document.querySelector('#status-tab').setAttribute('aria-selected', String(showStatus));
+      document.querySelector('#messages-tab').setAttribute('aria-selected', String(!showStatus));
+      activityTitle.textContent = showStatus ? 'System status' : 'System messages';
+      renderActivityLog(kind);
+      if (!activityWindow.open) activityWindow.showModal();
+    }
+
+    function updateTurnButton() {
+      turnButton.classList.toggle('active', turnActive);
+      turnButton.textContent = turnActive ? '■' : '▶';
+      turnButton.title = turnActive
+        ? (stopRequested ? 'Audio is stopped; waiting for server cancellation' : 'Stop conversation')
+        : 'Play conversation';
+      turnButton.setAttribute('aria-label', turnButton.title);
+      turnButton.disabled = stopRequested || (!turnActive &&
+        (!channel || channel.readyState !== 'open' || !messages.length));
+      sendButton.disabled = turnActive || !catalog || messages.length >= 32;
+      speakerPickerButton.disabled = turnActive || !catalog;
+      openDatabaseButton.disabled = turnActive;
+      saveAudioButton.disabled = !audioExportAvailable || turnActive;
+      personaSelect.disabled = emotionSelect.disabled = messageText.disabled = turnActive || !catalog;
+      defaultSilence.disabled = turnActive;
+      document.querySelector('#load-json').disabled = turnActive;
+      conversationList.disabled = turnActive || !conversationId;
+      conversationName.disabled = turnActive || !conversationId;
+      conversationTitle.disabled = turnActive;
+      newConversationButton.disabled = turnActive;
+      chat.querySelectorAll('.message-play').forEach(button => {
+        const isCurrent = turnActive && Number(button.dataset.playMessage) === playingMessageIndex;
+        button.classList.toggle('is-playing', isCurrent);
+        button.textContent = isCurrent ? (stopRequested ? 'Stopped' : '■ Stop') : '▶ Play';
+        button.title = isCurrent ? 'Stop playback' : 'Play only this message';
+        button.setAttribute('aria-label', isCurrent ? 'Stop playback' : 'Play this message');
+        button.disabled = turnActive ? !isCurrent : (!channel || channel.readyState !== 'open');
+      });
+      chat.querySelectorAll('.message-info, .message-menu-button').forEach(button => {
+        button.disabled = turnActive;
+      });
+    }
+
+    function updateFileButtons() {
+      saveJsonButton.disabled = messages.length === 0;
+      saveHtmlButton.disabled = messages.length === 0;
+      sendButton.disabled = turnActive || !catalog || messages.length >= 32;
+    }
+
+    function personaColor(personaId) {
+      let hash = 0;
+      for (const char of personaId) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+      return `hsl(${hash % 360} 54% 43%)`;
+    }
+
+    function personaSide(personaId) {
+      if (!personaSides.has(personaId)) personaSides.set(personaId, personaSides.size % 2 ? 'right' : 'left');
+      return personaSides.get(personaId);
+    }
+
+    function refreshEmotionOptions(preferred = 'neutral') {
+      const item = catalog.personas.find(persona => persona.persona_id === personaSelect.value);
+      const ids = item?.emotion_ids || [];
+      emotionSelect.replaceChildren(...ids.map(id => new Option(id, id)));
+      if (ids.includes(preferred)) emotionSelect.value = preferred;
+      else if (ids.includes('neutral')) emotionSelect.value = 'neutral';
+      else if (ids.length) emotionSelect.value = ids[0];
+      updateSpeakerSelection();
+    }
+
+    function updateSpeakerSelection() {
+      const persona = personaSelect.value || 'Choose voice';
+      const emotion = emotionSelect.value;
+      speakerSelection.textContent = emotion ? `${persona} · ${emotion}` : persona;
+      speakerPickerButton.title = `Speaker: ${speakerSelection.textContent}. Click to change.`;
+      speakerDot.style.backgroundColor = persona === 'Choose voice' ? '#72828a' : personaColor(persona);
+    }
+
+    function resolvedSilence(message, index, list = messages) {
+      if (index >= list.length - 1) return null;
+      return message.silence_ms === null ? Number(defaultSilence.value) : message.silence_ms;
+    }
+
+    function renderMessage(message, index, list = messages) {
+      const row = document.createElement('article');
+      row.className = `message-row ${personaSide(message.persona_id)}`;
+      row.dataset.messageIndex = index;
+      if (playingMessageIndex === index) row.classList.add('playing');
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.style.backgroundColor = personaColor(message.persona_id);
+      avatar.textContent = [...message.persona_id][0]?.toLocaleUpperCase() || '?';
+      avatar.title = message.persona_id;
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      const speaker = document.createElement('div');
+      speaker.className = 'speaker';
+      speaker.textContent = `${message.persona_id} · ${message.emotion_id}`;
+      const body = document.createElement('div');
+      body.className = 'message-text';
+      body.textContent = message.text;
+      const meta = document.createElement('div');
+      meta.className = 'message-meta';
+      const playing = document.createElement('span');
+      playing.className = 'playing-indicator';
+      playing.textContent = 'Playing now';
+      const info = document.createElement('button');
+      info.className = 'message-info';
+      info.type = 'button';
+      info.dataset.messageInfo = index;
+      info.textContent = 'i';
+      const effectivePause = message.silence_ms === null ? Number(defaultSilence.value) : message.silence_ms;
+      info.title = index === list.length - 1
+        ? `End of turn. ${effectivePause} ms pause will apply if another message follows.`
+        : `Pause after this message: ${effectivePause} ms`;
+      info.setAttribute('aria-label', `Pause settings for ${message.persona_id}'s message`);
+      info.disabled = turnActive;
+      const play = document.createElement('button');
+      play.className = 'message-play';
+      play.type = 'button';
+      play.dataset.playMessage = index;
+      play.textContent = '▶ Play';
+      play.setAttribute('aria-label', `Play only ${message.persona_id}'s message`);
+      const availablePersona = catalog?.personas.find(item => item.persona_id === message.persona_id);
+      play.disabled = turnActive || !channel || channel.readyState !== 'open' ||
+        !availablePersona?.emotion_ids.includes(message.emotion_id);
+      const menu = document.createElement('button');
+      menu.className = 'message-menu-button';
+      menu.type = 'button';
+      menu.dataset.messageMenu = index;
+      menu.textContent = '⋮';
+      menu.title = 'Message actions';
+      menu.setAttribute('aria-label', `Actions for ${message.persona_id}'s message`);
+      menu.disabled = turnActive;
+      meta.append(playing, info, play, menu);
+      bubble.append(speaker, body, meta);
+      row.append(avatar, bubble);
+      return row;
+    }
+
+    function renderConversation() {
+      chat.replaceChildren();
+      if (!messages.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-state';
+        empty.textContent = 'Add dialogue messages below, then press Play in the composer.';
+        chat.append(empty);
+      } else {
+        messages.forEach((message, index) => chat.append(renderMessage(message, index)));
+      }
+      savedAudioMessages.forEach(item => chat.append(renderAudioMessage(item)));
+      chat.scrollTop = chat.scrollHeight;
+      updateFileButtons();
+      updateTurnButton();
+    }
+
+    function renderAudioMessage(item) {
+      const card = document.createElement('article');
+      card.className = 'audio-message';
+      const head = document.createElement('div');
+      head.className = 'audio-message-head';
+      const title = document.createElement('span');
+      title.textContent = item.title;
+      const duration = document.createElement('span');
+      const minutes = Math.floor(item.durationSeconds / 60);
+      const seconds = Math.floor(item.durationSeconds % 60).toString().padStart(2, '0');
+      duration.textContent = `${minutes}:${seconds} · WAV`;
+      head.append(title, duration);
+      const player = document.createElement('audio');
+      player.controls = true;
+      player.preload = 'metadata';
+      player.src = item.url;
+      const controls = document.createElement('div');
+      controls.className = 'audio-message-controls';
+      const rateLabel = document.createElement('label');
+      rateLabel.textContent = 'Speed';
+      const rate = document.createElement('select');
+      for (const value of [0.5, 0.75, 1, 1.25, 1.5, 2]) {
+        rate.add(new Option(`${value}×`, String(value)));
+      }
+      rate.value = '1';
+      rate.onchange = () => { player.playbackRate = Number(rate.value); };
+      rateLabel.append(rate);
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.textContent = 'Save WAV';
+      download.onclick = () => downloadFile(item.filename, item.blob, 'audio/wav');
+      controls.append(rateLabel, download);
+      card.append(head, player, controls);
+      return card;
+    }
+
+    function setPlayingMessage(index) {
+      if (playingMessageIndex !== null) {
+        chat.querySelector(`[data-message-index="${playingMessageIndex}"]`)?.classList.remove('playing');
+      }
+      playingMessageIndex = Number.isInteger(index) && index >= 0 && index < messages.length ? index : null;
+      if (playingMessageIndex === null) { updateTurnButton(); return; }
+      const row = chat.querySelector(`[data-message-index="${playingMessageIndex}"]`);
+      row?.classList.add('playing');
+      row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      updateTurnButton();
+    }
+
+    function findCaptionMessage(caption) {
+      const normalize = value => value.replace(/\r\n?/g, '\n').replace(/\n(?:[ \t]*\n)+/g, '\n\n').trim();
+      const sameSpeaker = item => Boolean(item && item.persona_id === caption.persona_id &&
+        item.emotion_id === caption.emotion_id);
+      const captionTextValue = normalize(caption.text || '');
+      const candidates = activeMessageIndices || messages.map((_, index) => index);
+      for (let position = captionMessageCursor; position < candidates.length; position++) {
+        const index = candidates[position];
+        if (sameSpeaker(messages[index])) {
+          const messageTextValue = normalize(messages[index].text);
+          if (messageTextValue === captionTextValue) captionMessageCursor = position + 1;
+          if (messageTextValue === captionTextValue ||
+              (captionTextValue && messageTextValue.includes(captionTextValue))) return index;
+        }
+      }
+      const segmentIndex = Number(caption.segment_index);
+      const segmentMessageIndex = candidates[segmentIndex];
+      if (Number.isInteger(segmentIndex) && sameSpeaker(messages[segmentMessageIndex])) return segmentMessageIndex;
+      for (let position = captionMessageCursor; position < candidates.length; position++) {
+        const index = candidates[position];
+        if (sameSpeaker(messages[index])) return index;
+      }
+      return null;
+    }
+
+    function openMessageMenu(index, x, y) {
+      if (turnActive || !Number.isInteger(index) || !messages[index]) return;
+      contextMessageIndex = index;
+      messageContext.hidden = false;
+      messageContext.style.left = `${Math.max(8, Math.min(x, innerWidth - 190))}px`;
+      messageContext.style.top = `${Math.max(8, Math.min(y, innerHeight - 190))}px`;
+    }
+
+    function closeMessageMenu() { messageContext.hidden = true; }
+
+    function openMessageEditor(mode, index) {
+      closeMessageMenu();
+      if (turnActive || (mode !== 'edit' && messages.length >= 32)) return;
+      const source = messages[index];
+      editorState = { mode, index };
+      document.querySelector('#message-editor-title').textContent =
+        mode === 'edit' ? 'Edit message' : mode === 'before' ? 'Insert message before' : 'Insert message after';
+      editPersona.replaceChildren(...catalog.personas.map(item => new Option(item.persona_id, item.persona_id)));
+      editPersona.value = source?.persona_id || personaSelect.value;
+      const persona = catalog.personas.find(item => item.persona_id === editPersona.value);
+      editEmotion.replaceChildren(...(persona?.emotion_ids || []).map(id => new Option(id, id)));
+      const preferredEmotion = source?.emotion_id || 'neutral';
+      if (persona?.emotion_ids.includes(preferredEmotion)) editEmotion.value = preferredEmotion;
+      else if (persona?.emotion_ids.includes('neutral')) editEmotion.value = 'neutral';
+      else if (persona?.emotion_ids.length) editEmotion.value = persona.emotion_ids[0];
+      editText.value = mode === 'edit' ? source.text : '';
+      editSilence.value = mode === 'edit' && source.silence_ms !== null ? source.silence_ms : '';
+      messageEditor.showModal();
+      editText.focus();
+    }
+
+    function openPauseEditor(index) {
+      if (turnActive || !messages[index]) return;
+      pauseMessageIndex = index;
+      const message = messages[index];
+      document.querySelector('#pause-message-summary').textContent =
+        `${message.persona_id} · ${message.emotion_id}: ${message.text.slice(0, 100)}`;
+      document.querySelector('#pause-default-value').textContent = defaultSilence.value;
+      pauseInherit.checked = message.silence_ms === null;
+      pauseValue.value = message.silence_ms === null ? defaultSilence.value : message.silence_ms;
+      pauseValue.disabled = pauseInherit.checked;
+      document.querySelector('#pause-note').textContent = index === messages.length - 1
+        ? 'This is currently the end of the turn. Its pause will apply if another message is added after it.'
+        : 'This pause is inserted between this message and the next one.';
+      pauseEditor.showModal();
+    }
+
+    function refreshEditEmotion() {
+      const persona = catalog.personas.find(item => item.persona_id === editPersona.value);
+      const previous = editEmotion.value;
+      const ids = persona?.emotion_ids || [];
+      editEmotion.replaceChildren(...ids.map(id => new Option(id, id)));
+      if (ids.includes(previous)) editEmotion.value = previous;
+      else if (ids.includes('neutral')) editEmotion.value = 'neutral';
+      else if (ids.length) editEmotion.value = ids[0];
+    }
+
+    function commitMessageEditor(event) {
+      event.preventDefault();
+      if (!editorState) return;
+      const text = editText.value.trim();
+      const silenceText = editSilence.value.trim();
+      const silence = silenceText ? Number(silenceText) : null;
+      if (!text) return setConnectionStatus('Message text cannot be empty');
+      if (new TextEncoder().encode(text).length + 2 > 16 * 1024) {
+        return setConnectionStatus('A message cannot exceed 16 KiB');
+      }
+      if (silence !== null && (!Number.isInteger(silence) || silence < 0 || silence > 60000)) {
+        return setConnectionStatus('Message pause must be from 0 to 60000 ms');
+      }
+      const updatedMessage = { persona_id: editPersona.value, emotion_id: editEmotion.value,
+        text, silence_ms: silence };
+      const updated = messages.map(message => ({ ...message }));
+      if (editorState.mode === 'edit') updated[editorState.index] = updatedMessage;
+      else updated.splice(editorState.index + (editorState.mode === 'after' ? 1 : 0), 0, updatedMessage);
+      const totalBytes = updated.reduce((sum, item) => sum + new TextEncoder().encode(item.text).length + 2, 0);
+      if (updated.length > 32 || totalBytes > 48 * 1024) {
+        return setConnectionStatus('Conversation exceeds its message or text limit');
+      }
+      messages = updated;
+      editorState = null;
+      messageEditor.close();
+      renderConversation();
+      scheduleSave();
+    }
+
+    function commitPauseEditor(event) {
+      event.preventDefault();
+      if (!messages[pauseMessageIndex]) return pauseEditor.close();
+      const pause = Number(pauseValue.value);
+      if (!pauseInherit.checked && (!Number.isInteger(pause) || pause < 0 || pause > 60000)) {
+        return setConnectionStatus('Message pause must be from 0 to 60000 ms');
+      }
+      messages[pauseMessageIndex].silence_ms = pauseInherit.checked ? null : pause;
+      pauseEditor.close();
+      renderConversation();
+      scheduleSave();
+    }
+
+    function runMessageAction(action) {
+      const index = contextMessageIndex;
+      closeMessageMenu();
+      if (!messages[index]) return;
+      if (action === 'edit') openMessageEditor('edit', index);
+      else if (action === 'before' || action === 'after') openMessageEditor(action, index);
+      else if (action === 'delete' && confirm('Delete this message?')) {
+        messages.splice(index, 1);
+        renderConversation();
+        scheduleSave();
+      }
+    }
+
+    function beginTitleEdit() {
+      if (turnActive) return;
+      conversationName.value = conversationTitle.textContent;
+      conversationTitle.hidden = true;
+      conversationName.hidden = false;
+      conversationName.focus();
+      conversationName.select();
+    }
+
+    function finishTitleEdit(cancel = false) {
+      const value = cancel ? conversationTitle.textContent : conversationName.value.trim();
+      conversationName.value = value || conversationTitle.textContent || 'Conversation';
+      conversationTitle.textContent = conversationName.value;
+      conversationName.hidden = true;
+      conversationTitle.hidden = false;
+      if (!cancel) scheduleSave();
+    }
+
+    function validateConversation(payload, checkCatalog = true) {
+      if (!payload || payload.version !== 1 || !Array.isArray(payload.messages)) {
+        throw new Error('Expected a version 1 Sura conversation JSON file');
+      }
+      if (payload.messages.length > 32) throw new Error('Conversation has more than 32 messages');
+      const fallbackSilence = payload.default_silence_ms ?? 650;
+      if (!Number.isInteger(fallbackSilence) || fallbackSilence < 0 || fallbackSilence > 60000) {
+        throw new Error('default_silence_ms must be from 0 to 60000');
+      }
+      const loaded = payload.messages.map((item, index) => {
+        if (!item || typeof item !== 'object' || typeof item.text !== 'string' || !item.text.trim()) {
+          throw new Error(`Message ${index + 1} needs text`);
+        }
+        if (typeof item.persona_id !== 'string' || typeof item.emotion_id !== 'string') {
+          throw new Error(`Message ${index + 1} needs persona_id and emotion_id`);
+        }
+        if (checkCatalog) {
+          const persona = catalog.personas.find(value => value.persona_id === item.persona_id);
+          if (!persona) throw new Error(`Persona ${item.persona_id} is not in the current server catalog`);
+          if (!persona.emotion_ids.includes(item.emotion_id)) {
+            throw new Error(`Profile ${item.persona_id}/${item.emotion_id} is unavailable`);
+          }
+        }
+        if (new TextEncoder().encode(item.text).length + 2 > 16 * 1024) {
+          throw new Error(`Message ${index + 1} exceeds the 16 KiB limit`);
+        }
+        const silence = item.silence_ms ?? null;
+        if (silence !== null && (!Number.isInteger(silence) || silence < 0 || silence > 60000)) {
+          throw new Error(`Message ${index + 1} silence_ms must be null or from 0 to 60000`);
+        }
+        return { persona_id: item.persona_id, emotion_id: item.emotion_id,
+          text: item.text, silence_ms: silence };
+      });
+      const totalTextBytes = loaded.reduce((total, item) =>
+        total + new TextEncoder().encode(item.text).length + 2, 0);
+      if (totalTextBytes > 48 * 1024) throw new Error('Conversation text exceeds 48 KiB');
+      return { default_silence_ms: fallbackSilence, messages: loaded };
+    }
+
+    function loadConversation(payload) {
+      const loaded = validateConversation(payload, false);
+      const nextId = payload.id || conversationId;
+      if (nextId !== conversationId) {
+        savedAudioMessages.forEach(item => URL.revokeObjectURL(item.url));
+        savedAudioMessages = [];
+        audioExportAvailable = false;
+      }
+      conversationId = nextId;
+      conversationName.value = payload.name || conversationName.value || 'Conversation';
+      conversationTitle.textContent = conversationName.value;
+      conversationTitle.hidden = false;
+      conversationName.hidden = true;
+      lastEdited = payload.last_edited || null;
+      conversationTime.textContent = lastEdited ? `Last edited ${new Date(lastEdited).toLocaleString()}` : 'Not saved yet';
+      dirty = false;
+      playingMessageIndex = null;
+      activeMessageIndices = null;
+      messages = loaded.messages;
+      persistedMessages = loaded.messages.map(message => ({ ...message }));
+      defaultSilence.value = loaded.default_silence_ms;
+      personaSides.clear();
+      renderConversation();
+      setConnectionStatus(`Loaded ${messages.length} conversation messages`);
+    }
+
+    async function refreshConversationList() {
+      const response = await fetch('/api/conversations');
+      if (!response.ok) throw new Error(await response.text());
+      const data = await response.json();
+      conversationList.replaceChildren(...data.conversations.map(item =>
+        new Option(`${item.name} · ${item.message_count} · ${new Date(item.last_edited).toLocaleString()}`, item.id)));
+      conversationList.value = conversationId || data.current_id;
+      conversationList.disabled = !conversationId || turnActive;
+      conversationName.disabled = !conversationId || turnActive;
+      newConversationButton.disabled = turnActive;
+    }
+
+    function scheduleSave() {
+      if (!conversationId) return;
+      dirty = true;
+      editRevision++;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => saveConversation().catch(error =>
+        setConnectionStatus(`Autosave failed: ${error.message}`)), 300);
+    }
+
+    async function saveConversation(retries = 0) {
+      if (!conversationId || !dirty) return;
+      clearTimeout(saveTimer);
+      const revision = editRevision;
+      const snapshotMessages = messages.map(message => ({ ...message }));
+      const response = await fetch('/api/current', { method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: conversationId, name: conversationName.value,
+          last_edited: lastEdited, version: 1,
+          default_silence_ms: Number(defaultSilence.value), messages: snapshotMessages }) });
+      if (response.status === 409) {
+        const conflictText = await response.text();
+        let conflict;
+        try { conflict = JSON.parse(conflictText); }
+        catch { throw new Error(conflictText || 'Conversation name already exists'); }
+        if (conflict.conversation && retries < 3 && conflict.conversation.id === conversationId) {
+          const remote = conflict.conversation;
+          const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+          const base = persistedMessages;
+          const baseIsPrefix = list => list.length >= base.length &&
+            same(list.slice(0, base.length), base);
+          if (!baseIsPrefix(messages) || !baseIsPrefix(remote.messages)) {
+            throw new Error('Conversation changed elsewhere; reload it before saving');
+          }
+          const localAdditions = messages.slice(base.length);
+          const remoteAdditions = remote.messages.slice(base.length);
+          messages = [...base, ...localAdditions, ...remoteAdditions];
+          persistedMessages = remote.messages.map(message => ({ ...message }));
+          lastEdited = remote.last_edited;
+          dirty = true;
+          renderConversation();
+          return saveConversation(retries + 1);
+        }
+        throw new Error(conflict.error || 'Conversation changed elsewhere');
+      }
+      if (!response.ok) throw new Error(await response.text());
+      const saved = await response.json();
+      if (saved.id === conversationId) {
+        lastEdited = saved.last_edited;
+        persistedMessages = snapshotMessages;
+        conversationTime.textContent = `Last edited ${new Date(lastEdited).toLocaleString()}`;
+        if (revision === editRevision) dirty = false;
+        await refreshConversationList();
+      }
+    }
+
+    async function pollCurrentConversation() {
+      if (dirty || turnActive || !conversationId) return;
+      const response = await fetch('/api/conversation', { cache: 'no-store' });
+      if (!response.ok) return;
+      const current = await response.json();
+      if (current.id !== conversationId || current.last_edited !== lastEdited) {
+        loadConversation(current);
+        await refreshConversationList();
+      }
+    }
+
+    async function createConversation(name = '') {
+      await saveConversation();
+      let response = await fetch('/api/conversations', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+      if (response.status === 409 && name) {
+        response = await fetch('/api/conversations', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: '' }) });
+      }
+      if (!response.ok) throw new Error(await response.text());
+      loadConversation(await response.json());
+      await refreshConversationList();
+    }
+
+    async function importConversation(payload, fileName) {
+      const checked = validateConversation(payload);
+      const baseName = (payload.name || fileName.replace(/\.json$/i, '')).slice(0, 120);
+      await createConversation(baseName);
+      messages = checked.messages;
+      defaultSilence.value = checked.default_silence_ms;
+      renderConversation();
+      scheduleSave();
+      await saveConversation();
+    }
+
+    function downloadFile(filename, content, mimeType) {
+      const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function saveConversationAudio() {
+      if (!currentSessionId || !audioExportAvailable) return;
+      saveAudioButton.disabled = true;
+      try {
+        const response = await fetch(`/api/sessions/${encodeURIComponent(currentSessionId)}/audio.wav`);
+        if (!response.ok) throw new Error(await response.text());
+        const blob = await response.blob();
+        const safeName = (conversationName.value || 'sura-conversation')
+          .replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 100) || 'sura-conversation';
+        const filename = `${safeName}.wav`;
+        const url = URL.createObjectURL(blob);
+        const item = { title: audioExportTitle, filename, blob, url,
+          durationSeconds: Math.max(0, (blob.size - 44) / (SAMPLE_RATE_FOR_UI * 2)) };
+        savedAudioMessages.push(item);
+        renderConversation();
+        downloadFile(filename, blob, 'audio/wav');
+        appMenu.close();
+        setConnectionStatus('WAV saved and added to the conversation view');
+      } catch (error) {
+        setConnectionStatus(`Could not save conversation audio: ${error.message}`);
+        saveAudioButton.disabled = !audioExportAvailable;
+      }
+    }
+
+    function exportJson() {
+      const payload = { format: 'sura-webrtc-conversation', version: 1,
+        name: conversationName.value, last_edited: lastEdited,
+        default_silence_ms: Number(defaultSilence.value), messages };
+      downloadFile('sura-conversation.json', JSON.stringify(payload, null, 2), 'application/json');
+    }
+
+    function escapeHtml(value) {
+      return value.replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[char]);
+    }
+
+    function exportHtml() {
+      const cards = messages.map((message, index) => {
+        const color = personaColor(message.persona_id);
+        const silence = resolvedSilence(message, index);
+        const pauseDescription = silence === null ? 'End of turn' : `Pause after message: ${silence} ms`;
+        return `<article class="message"><span class="avatar" style="background:${color}">${escapeHtml([...message.persona_id][0] || '?')}</span><div class="bubble"><strong>${escapeHtml(message.persona_id)} · ${escapeHtml(message.emotion_id)}</strong><p>${escapeHtml(message.text)}</p><small title="${escapeHtml(pauseDescription)}">ⓘ</small></div></article>`;
+      }).join('\n');
+      const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sura conversation</title><style>body{font:16px system-ui,sans-serif;max-width:48rem;margin:2rem auto;padding:1rem;background:#e8edf0}.message{display:flex;align-items:flex-end;gap:.6rem;margin:1rem 0}.avatar{display:grid;place-items:center;flex:0 0 2.5rem;width:2.5rem;height:2.5rem;border-radius:50%;color:#fff;font-weight:bold}.bubble{background:#fff;border-radius:1rem;padding:.8rem 1rem;box-shadow:0 1px 3px #0002;overflow-wrap:anywhere}.bubble p{white-space:pre-wrap;line-height:1.45}.bubble small{color:#667580}</style><h1>Sura conversation</h1><p>Default silence: ${Number(defaultSilence.value)} ms</p>${cards}</html>`;
+      downloadFile('sura-conversation.html', html, 'text/html;charset=utf-8');
+    }
+
+    function appendMessage(silenceMs = 0) {
+      if (messages.length >= 32) return setConnectionStatus('A conversation can contain up to 32 messages');
+      const text = messageText.value.trim();
+      if (!text) return setConnectionStatus('Write a message before adding it');
+      if (new TextEncoder().encode(text).length + 2 > 16 * 1024) {
+        return setConnectionStatus('A message cannot exceed 16 KiB');
+      }
+      const totalTextBytes = messages.reduce((total, item) =>
+        total + new TextEncoder().encode(item.text).length + 2, 0);
+      if (totalTextBytes + new TextEncoder().encode(text).length + 2 > 48 * 1024) {
+        return setConnectionStatus('Conversation text cannot exceed 48 KiB');
+      }
+      const silence = Math.max(0, Math.min(60000, Math.round(silenceMs)));
+      messages.push({ persona_id: personaSelect.value, emotion_id: emotionSelect.value,
+        text, silence_ms: silence });
+      messageText.value = '';
+      renderConversation();
+      setConnectionStatus(silence ? `Message added · ${silence} ms pause` : 'Message added · no pause');
+      scheduleSave();
+      messageText.focus();
+    }
+
+    function toggleTurn(selectedMessageIndex = null) {
+      if (turnActive) {
+        if (channel?.readyState === 'open' && !stopRequested) {
+          stopRequested = true;
+          setPlayingMessage(null);
+          audio.pause();
+          updateTurnButton();
+          setConnectionStatus('Audio stopped; waiting for server cancellation');
+          try {
+            channel.send(JSON.stringify({ type: 'cancel' }));
+          } catch (error) {
+            setConnectionStatus(`Could not send cancellation: ${error.message}`);
+          }
+        }
+        return;
+      }
+      if (!messages.length || channel?.readyState !== 'open') return;
+      const fallback = Number(defaultSilence.value);
+      if (!Number.isInteger(fallback) || fallback < 0 || fallback > 60000) {
+        return setConnectionStatus('Default silence must be from 0 to 60000 ms');
+      }
+      turnActive = true;
+      stopRequested = false;
+      audioExportAvailable = false;
+      audioExportTitle = selectedMessageIndex === null
+        ? `${conversationName.value} · generated conversation`
+        : `${messages[selectedMessageIndex].persona_id} · generated message`;
+      activeMessageIndices = selectedMessageIndex === null
+        ? messages.map((_, index) => index) : [selectedMessageIndex];
+      captionMessageCursor = 0;
+      setPlayingMessage(null);
+      if (selectedMessageIndex !== null) setPlayingMessage(selectedMessageIndex);
+      if (remoteStream) {
+        audio.srcObject = remoteStream;
+        audio.play().catch(() => setConnectionStatus('Press play in the browser audio settings to enable sound'));
+      }
+      updateTurnButton();
+      const playbackMessages = selectedMessageIndex === null ? messages : [messages[selectedMessageIndex]];
+      const unavailable = playbackMessages.find(message => {
+        const persona = catalog?.personas.find(item => item.persona_id === message.persona_id);
+        return !persona?.emotion_ids.includes(message.emotion_id);
+      });
+      if (unavailable) {
+        turnActive = false;
+        activeMessageIndices = null;
+        updateTurnButton();
+        return setConnectionStatus(`Voice ${unavailable.persona_id}/${unavailable.emotion_id} is not in the active server catalog`);
+      }
+      updateTurnButton();
+      channel.send(JSON.stringify({ type: 'conversation',
+        messages: playbackMessages.map(({ persona_id, emotion_id, text, silence_ms }) =>
+          ({ persona_id, emotion_id, text, silence_ms })),
+        default_silence_ms: fallback, delivery_mode: deliveryMode }));
+    }
+
+    async function connect() {
+      if (peer) peer.close();
+      peer = new RTCPeerConnection({ iceServers: [] });
+      peer.addTransceiver('audio', { direction: 'recvonly' });
+      peer.ontrack = event => {
+        remoteStream = event.streams[0];
+        audio.srcObject = remoteStream;
+        audio.play().catch(() => setConnectionStatus('Connected; browser audio playback needs user interaction'));
+      };
+      peer.onconnectionstatechange = () => setConnectionStatus(`WebRTC: ${peer.connectionState}`);
+      peer.ondatachannel = event => {
+        channel = event.channel;
+        const onOpen = () => {
+          setConnectionStatus('Connected to Sura');
+          reconnectButton.hidden = true;
+          updateTurnButton();
+        };
+        channel.addEventListener('open', onOpen, { once: true });
+        if (channel.readyState === 'open') onOpen();
+        channel.onclose = () => {
+          turnActive = false;
+          audioExportAvailable = false;
+          activeMessageIndices = null;
+          setPlayingMessage(null);
+          updateTurnButton();
+          setConnectionStatus('WebRTC disconnected');
+          reconnectButton.hidden = false;
+        };
+        channel.onmessage = event => {
+          let data;
+          try { data = JSON.parse(event.data); } catch { return; }
+          if (data.type === 'caption') {
+            appendSystemMessage(`${data.persona_id} · ${data.emotion_id}: ${data.text}`);
+            const captionIndex = findCaptionMessage(data);
+            if (captionIndex !== null) setPlayingMessage(captionIndex);
+          } else if (data.type === 'status') {
+            if (data.status === 'generating') {
+              turnActive = true;
+              stopRequested = false;
+              audioExportAvailable = false;
+            } else if (['complete', 'cancelled'].includes(data.status)) {
+              turnActive = false;
+              stopRequested = false;
+              audioExportAvailable = data.status === 'complete' && data.audio_export_available === true;
+              if (data.status === 'complete' && !audioExportAvailable) {
+                appendSystemMessage('WAV export is unavailable because the audio exceeded the 64 MiB capture limit.');
+              }
+              setPlayingMessage(null);
+              activeMessageIndices = null;
+            } else if (data.status === 'cancelling') {
+              stopRequested = true;
+            }
+            setConnectionStatus(`Turn ${data.status}`);
+            updateTurnButton();
+          } else if (data.type === 'error') {
+            turnActive = false;
+            stopRequested = false;
+            setPlayingMessage(null);
+            activeMessageIndices = null;
+            setConnectionStatus(`Error: ${data.message}`);
+            appendSystemMessage(data.message, true);
+            updateTurnButton();
+          }
+        };
+      };
+
+      const offerResponse = await fetch('/offer', { method: 'POST' });
+      if (!offerResponse.ok) throw new Error(await offerResponse.text());
+      const offer = await offerResponse.json();
+      currentSessionId = offer.session_id;
+      await peer.setRemoteDescription({ type: offer.type, sdp: offer.sdp });
+      await peer.setLocalDescription(await peer.createAnswer());
+      await new Promise(resolve => {
+        if (peer.iceGatheringState === 'complete') return resolve();
+        const changed = () => {
+          if (peer.iceGatheringState === 'complete') {
+            peer.removeEventListener('icegatheringstatechange', changed);
+            resolve();
+          }
+        };
+        peer.addEventListener('icegatheringstatechange', changed);
+        setTimeout(resolve, 5000);
+      });
+      const answerResponse = await fetch('/answer', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: offer.session_id,
+          sdp: peer.localDescription.sdp, type: peer.localDescription.type })
+      });
+      if (!answerResponse.ok) throw new Error(await answerResponse.text());
+    }
+
+    sendButton.addEventListener('pointerdown', event => {
+      if (sendButton.disabled || event.button !== 0) return;
+      sendPointerStartedAt = performance.now();
+      sendButton.classList.add('holding');
+      sendHoldIndicator.hidden = false;
+      sendHoldIndicator.textContent = 'Pause after: 0 ms';
+      sendHoldTimer = setInterval(() => {
+        const heldMs = Math.max(0, Math.min(60000, Math.round(performance.now() - sendPointerStartedAt)));
+        sendHoldIndicator.textContent = `Pause after: ${heldMs} ms`;
+      }, 50);
+      try { sendButton.setPointerCapture(event.pointerId); } catch {}
+    });
+    const finishSendHold = () => {
+      if (sendPointerStartedAt === null) return;
+      const duration = Math.max(0, Math.min(60000, Math.round(performance.now() - sendPointerStartedAt)));
+      sendPointerStartedAt = null;
+      clearInterval(sendHoldTimer);
+      sendHoldTimer = null;
+      sendHoldIndicator.hidden = true;
+      sendButton.classList.remove('holding');
+      suppressSendClick = true;
+      setTimeout(() => { suppressSendClick = false; }, 0);
+      appendMessage(duration);
+    };
+    sendButton.addEventListener('pointerup', finishSendHold);
+    sendButton.addEventListener('pointercancel', () => {
+      sendPointerStartedAt = null;
+      clearInterval(sendHoldTimer);
+      sendHoldTimer = null;
+      sendHoldIndicator.hidden = true;
+      sendButton.classList.remove('holding');
+      suppressSendClick = true;
+      setTimeout(() => { suppressSendClick = false; }, 0);
+    });
+    sendButton.addEventListener('click', event => {
+      if (suppressSendClick) { event.preventDefault(); return; }
+      appendMessage(0);
+    });
+    chat.addEventListener('click', event => {
+      const playButton = event.target.closest('button[data-play-message]');
+      if (playButton && !playButton.disabled) {
+        const index = Number(playButton.dataset.playMessage);
+        if (Number.isInteger(index)) toggleTurn(turnActive ? null : index);
+        return;
+      }
+      const infoButton = event.target.closest('button[data-message-info]');
+      if (infoButton && !infoButton.disabled) return openPauseEditor(Number(infoButton.dataset.messageInfo));
+      const menuButton = event.target.closest('button[data-message-menu]');
+      if (menuButton && !menuButton.disabled) {
+        const bounds = menuButton.getBoundingClientRect();
+        openMessageMenu(Number(menuButton.dataset.messageMenu), bounds.left, bounds.bottom);
+      }
+    });
+    chat.addEventListener('contextmenu', event => {
+      const row = event.target.closest('.message-row');
+      if (!row) return;
+      event.preventDefault();
+      openMessageMenu(Number(row.dataset.messageIndex), event.clientX, event.clientY);
+    });
+    messageContext.addEventListener('click', event => {
+      const action = event.target.closest('button[data-message-action]')?.dataset.messageAction;
+      if (action) runMessageAction(action);
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!messageContext.hidden && !messageContext.contains(event.target) &&
+          !event.target.closest('.message-menu-button')) closeMessageMenu();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeMessageMenu();
+    });
+    messageText.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.ctrlKey) { event.preventDefault(); appendMessage(); }
+    });
+    speakerPickerButton.onclick = () => { if (!speakerPickerButton.disabled) speakerPicker.showModal(); };
+    speakerPicker.addEventListener('click', event => {
+      if (event.target === speakerPicker) speakerPicker.close();
+    });
+    emotionSelect.onchange = updateSpeakerSelection;
+    turnButton.onclick = () => toggleTurn();
+    saveJsonButton.onclick = () => { exportJson(); appMenu.close(); };
+    saveHtmlButton.onclick = () => { exportHtml(); appMenu.close(); };
+    saveAudioButton.onclick = saveConversationAudio;
+    document.querySelector('#load-json').onclick = () => fileInput.click();
+    openDatabaseButton.onclick = () => databaseFileInput.click();
+    databaseFileInput.onchange = async () => {
+      const file = databaseFileInput.files?.[0];
+      if (!file) return;
+      try {
+        if (file.size > 64 * 1024 * 1024) throw new Error('SQLite database exceeds the 64 MiB upload limit');
+        await saveConversation();
+        const formData = new FormData();
+        formData.append('database', file, file.name);
+        const response = await fetch('/api/database/open', { method: 'POST', body: formData });
+        if (!response.ok) throw new Error(await response.text());
+        const result = await response.json();
+        savedAudioMessages.forEach(item => URL.revokeObjectURL(item.url));
+        savedAudioMessages = [];
+        audioExportAvailable = false;
+        loadConversation(result.current);
+        await refreshConversationList();
+        setConnectionStatus(`Opened SQLite database ${file.name}`);
+        appMenu.close();
+      } catch (error) {
+        setConnectionStatus(`Could not open SQLite database: ${error.message}`);
+      } finally { databaseFileInput.value = ''; }
+    };
+    fileInput.onchange = async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      try {
+        if (file.size > 256 * 1024) throw new Error('Conversation JSON file exceeds 256 KiB');
+        await importConversation(JSON.parse(await file.text()), file.name);
+        setConnectionStatus(`Imported ${file.name} into saved conversations`);
+        appMenu.close();
+      } catch (error) {
+        setConnectionStatus(`Could not load conversation: ${error.message}`);
+      } finally { fileInput.value = ''; }
+    };
+    reconnectButton.onclick = async () => {
+      try { await connect(); }
+      catch (error) { setConnectionStatus(`Reconnect failed: ${error.message}`); }
+    };
+    defaultSilence.onchange = () => { renderConversation(); scheduleSave(); };
+    statusOpen.onclick = () => openActivity('status');
+    messagesOpen.onclick = () => openActivity('message');
+    serverOpen.onclick = async () => {
+      serverWindow.showModal();
+      serverRuntimeDetails.replaceChildren();
+      const term = document.createElement('dt');
+      term.textContent = 'Server';
+      const detail = document.createElement('dd');
+      detail.textContent = 'Loading live settings…';
+      serverRuntimeDetails.append(term, detail);
+      try {
+        const response = await fetch('/api/info', { cache: 'no-store' });
+        if (!response.ok) throw new Error(await response.text());
+        renderServerInfo(await response.json());
+      } catch (error) {
+        serverRuntimeDetails.replaceChildren();
+        const errorTerm = document.createElement('dt');
+        errorTerm.textContent = 'Unavailable';
+        const errorDetail = document.createElement('dd');
+        errorDetail.textContent = error.message;
+        serverRuntimeDetails.append(errorTerm, errorDetail);
+      }
+    };
+    deliveryModeSelect.value = ['dialogue', 'realtime'].includes(deliveryMode) ? deliveryMode : 'dialogue';
+    deliveryMode = deliveryModeSelect.value;
+    deliveryModeSelect.onchange = () => {
+      deliveryMode = deliveryModeSelect.value;
+      localStorage.setItem('sura-webrtc-delivery-mode', deliveryMode);
+    };
+    document.querySelector('#close-server').onclick = () => serverWindow.close();
+    serverWindow.addEventListener('click', event => {
+      if (event.target === serverWindow) serverWindow.close();
+    });
+    document.querySelector('#status-tab').onclick = () => openActivity('status');
+    document.querySelector('#messages-tab').onclick = () => openActivity('message');
+    document.querySelector('#close-activity').onclick = () => activityWindow.close();
+    activityWindow.addEventListener('click', event => {
+      if (event.target === activityWindow) activityWindow.close();
+    });
+    hamburger.onclick = async () => {
+      try { await refreshConversationList(); }
+      catch (error) { setConnectionStatus(`Could not load history: ${error.message}`); }
+      appMenu.showModal();
+    };
+    document.querySelector('#close-menu').onclick = () => appMenu.close();
+    appMenu.addEventListener('click', event => {
+      if (event.target === appMenu) appMenu.close();
+    });
+    conversationTitle.onclick = beginTitleEdit;
+    conversationName.onblur = () => {
+      if (skipTitleBlur) { skipTitleBlur = false; return; }
+      finishTitleEdit();
+    };
+    conversationName.onkeydown = event => {
+      if (event.key === 'Enter') { event.preventDefault(); conversationName.blur(); }
+      else if (event.key === 'Escape') {
+        event.preventDefault();
+        skipTitleBlur = true;
+        finishTitleEdit(true);
+        conversationTitle.focus();
+      }
+    };
+    editPersona.onchange = refreshEditEmotion;
+    messageForm.addEventListener('submit', commitMessageEditor);
+    pauseForm.addEventListener('submit', commitPauseEditor);
+    pauseInherit.onchange = () => { pauseValue.disabled = pauseInherit.checked; };
+    document.querySelectorAll('[data-close-dialog]').forEach(button =>
+      button.addEventListener('click', () => button.closest('dialog').close()));
+    newConversationButton.onclick = () => createConversation().then(() => appMenu.close()).catch(error =>
+      setConnectionStatus(`Could not create conversation: ${error.message}`));
+    conversationList.onchange = async () => {
+      try {
+        await saveConversation();
+        const response = await fetch('/api/current/activate', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: conversationList.value }) });
+        if (!response.ok) throw new Error(await response.text());
+        loadConversation(await response.json());
+        await refreshConversationList();
+        appMenu.close();
+      } catch (error) { setConnectionStatus(`Could not open conversation: ${error.message}`); }
+    };
+    window.addEventListener('beforeunload', () => peer?.close());
+
+    (async () => {
+      try {
+        const response = await fetch('/api/catalog');
+        if (!response.ok) throw new Error(await response.text());
+        catalog = await response.json();
+        if (!catalog.ready || !catalog.personas?.length) throw new Error('sura-server catalog is not ready');
+        setConnectionStatus(`${catalog.personas.length} personas available`);
+        personaSelect.replaceChildren(...catalog.personas.map(item => new Option(item.persona_id, item.persona_id)));
+        const defaultPersona = catalog.default_persona_id;
+        if (catalog.personas.some(item => item.persona_id === defaultPersona)) personaSelect.value = defaultPersona;
+        refreshEmotionOptions();
+        personaSelect.onchange = () => refreshEmotionOptions();
+        personaSelect.disabled = emotionSelect.disabled = messageText.disabled = false;
+        updateFileButtons();
+        const savedResponse = await fetch('/api/conversation', { cache: 'no-store' });
+        if (savedResponse.ok) {
+          try {
+            loadConversation(await savedResponse.json());
+            await refreshConversationList();
+          }
+          catch (error) {
+            setConnectionStatus(`Saved history not loaded: ${error.message}`);
+          }
+        }
+        window.setInterval(() => pollCurrentConversation().catch(error =>
+          setConnectionStatus(`Conversation sync failed: ${error.message}`)), 1200);
+        await connect();
+      } catch (error) {
+        setConnectionStatus(`Setup failed: ${error.message}`);
+        reconnectButton.hidden = false;
+      }
+    })();
+  </script>
+</body>
+</html>

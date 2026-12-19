@@ -80,6 +80,8 @@ format, effective configured limits, available control fields, cancellation
 boundary, backend, engine version, thread settings, default persona/emotion
 IDs, and server-side asset paths. `GET /v1/models` returns the selected model
 pair, configured model search directory, and actual talker/codec directories.
+`/v1/info.asset_paths` also reports the configured conditioning cache and
+persona directories. These are server-local paths.
 `GET /v1/catalog` returns the persona directory
 and discovered persona/profile list. Paths are local to the server and do not
 imply that clients can access the host filesystem. Automatic thread settings
@@ -351,3 +353,107 @@ only. They do not load model weights or exercise a WebSocket server.
 A fresh root build with no BLAS option also configured and built
 `sura-runtime`; CMake found the system BLAS libraries and included
 `ggml-blas`. This confirms `SURA_ENABLE_BLAS` is on by default.
+
+## Optional development WebRTC gateway
+
+Run `python tools/webrtc-gateway.py` after starting `sura-server`. The gateway
+defaults to `127.0.0.1:1221` and upstream
+`ws://127.0.0.1:1129/v1/tts`; `--host`, `--port`, and `--sura-url` override
+these values. The gateway stores conversations in SQLite at
+`~/.local/share/sura-server/webrtc-conversations.sqlite3`; use
+`--conversation-db PATH` to choose another file. It creates a named conversation
+on first startup and restores the current one on later starts. An optional
+`--conversation-file PATH.json` imports a version 1 conversation only when the
+database has no conversations. The gateway has optional dependencies and does
+not change the C++ service runtime.
+
+- `GET /api/catalog` proxies the upstream server's `/v1/catalog` for the local
+  browser page. Persona and profile selects contain only IDs in that response.
+- `GET /api/info` proxies `/v1/info` so the Server settings panel can show live
+  runtime and asset configuration. The panel does not modify startup-only
+  backend, thread, or asset-directory settings.
+- `POST /api/database/open` accepts multipart field `database` with a Sura
+  conversation SQLite file up to 64 MiB. The gateway validates and copies it
+  into its private SQLite import directory, then switches the active store.
+  With the default `--conversation-db` behavior this selection is remembered
+  across gateway restarts. A custom `--conversation-db` launch option remains
+  authoritative on the next restart.
+- `GET /api/sessions/{session_id}/audio.wav` returns the last completed turn's
+  original 24 kHz mono PCM16 audio as a WAV file. Capture is bounded to 64 MiB;
+  the WebRTC status event reports `audio_export_available`. The page's Save
+  conversation WAV action downloads the file and adds an in-session audio
+  message with seek, volume, speed, and another Save WAV control.
+- `GET /api/conversation` returns the active saved conversation.
+  `GET /api/current` is an alias.
+- `GET /api/conversations` lists saved names, IDs, edit timestamps, and message
+  counts. `POST /api/conversations` with `{"name":"…"}` creates and selects
+  an empty conversation. Duplicate names are rejected. The page
+  autosaves content and name changes, and imports/exports JSON and HTML. The
+  composer is a single compact row aligned to the top bar's content width:
+  speaker selection and conversation
+  playback are on the left of the message field, and Send is on the right.
+  The speaker button opens a menu to select persona and emotion. The composer
+  has Play/Stop controls for the full conversation, while each
+  message can be played as its own one-message turn; its Play control changes
+  to Stop while that message is active, so a long message can be interrupted.
+  A click on Send adds a
+  message with no pause after it; holding Send sets that message's pause to the
+  hold duration (up to 60 seconds); a small live hint shows the duration while
+  holding. The pause remains editable from the
+  message's information button or edit menu. Incoming captions highlight the
+  matching chat message and appear in the Messages log. The compact top bar has
+  clickable Status, Messages, and Server settings buttons; history, files, and
+  the conversation default pause are in the hamburger menu. Server settings
+  show the live backend, thread counts, and asset paths. Backend, worker
+  counts, and asset folders are startup settings and require restarting
+  `sura-server`; the page can choose dialogue or realtime delivery per turn.
+  Pause fields hide number spinners, offer 50 ms suggestions, and accept typed
+  custom millisecond values. Click the conversation title to
+  rename it. Each message has an information button for pause settings and an
+  ellipsis/right-click menu for editing, inserting before or after, and
+  deleting.
+- `POST /api/current/activate` accepts `{"id":"…"}` to select a saved
+  conversation. `PUT /api/current` saves its name, default silence, and message
+  list. `GET /api/conversations/{id}` reads a saved conversation.
+- `POST /api/current/messages` appends one persona-tagged message to the
+  currently selected conversation. For example:
+
+  ```sh
+  curl -X POST http://127.0.0.1:1221/api/current/messages \
+    -H 'Content-Type: application/json' \
+    -d '{"persona_id":"default","emotion_id":"neutral","text":"Hello from a script."}'
+  ```
+
+  The page checks for external additions and displays them automatically. This
+  API targets the one globally selected conversation in this local gateway.
+  Browser autosaves include the last edited timestamp; stale writes are
+  rejected so simultaneous API messages are not overwritten.
+- `POST /offer` with an empty body creates a WebRTC session and returns its
+  `session_id` plus SDP offer. `POST /answer` accepts
+  `{"session_id":"…","type":"answer","sdp":"…"}`. The gateway offers
+  first to avoid Firefox's non-trickle mDNS candidate timing issue.
+- The `sura-control` data channel accepts
+  `{"type":"conversation","messages":[{"persona_id":"default","emotion_id":"neutral","text":"Hello.","silence_ms":null}],"default_silence_ms":650}`.
+  Each message selects a catalog persona/profile, text, and optional silence
+  after that message. `null` silence inherits the conversation default. An
+  optional `delivery_mode` selects `dialogue` (default) or `realtime` for the
+  turn. A
+  conversation is limited to 32 messages, 48 KiB of total text, and 16 KiB per
+  message. Blank-line separators are normalized and each message is flushed as
+  a dialogue segment.
+  The default silence is 650 ms and per-message/default values accept 0–60,000
+  ms. One conversation can be active at a time; the same peer can submit
+  another after completion. Normal completion sends upstream `end`; the
+  composer Stop button sends `cancel` because `end` completes queued input
+  rather than interrupting it. The legacy single-line `synthesize` control
+  and `{ "type":"cancel" }` are also accepted.
+  The page pauses local playback immediately on Stop and stays busy until a
+  terminal gateway status arrives; native inference may need to return before
+  upstream cancellation completes.
+- Captions, segment audio receipt counts, status, and errors return as JSON on
+  the data channel. Audio returns as WebRTC RTP/Opus media. The upstream server
+  continues to own inference admission, profile validation, synthesis, and
+  cancellation behavior.
+
+Keep the gateway on loopback. It has no authentication, TLS configuration,
+TURN service, or public-network hardening.

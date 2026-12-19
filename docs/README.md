@@ -10,8 +10,10 @@ acceptance criteria remain authoritative in the [main README](../README.md).
   HTTP endpoints, and configuration.
 - [WebSocket protocol](websocket-protocol.md): messages, ordering, limits, and
   audio framing.
-- [Real-time playback plan](realtime-playback-plan.md): separate plans for a
-  playback client over the current WebSocket API and a future WebRTC transport.
+- [Real-time playback plan](realtime-playback-plan.md): status and acceptance
+  for WebSocket playback and the WebRTC gateway prototype.
+- [WebRTC gateway](webrtc-gateway.md): local browser playback setup and the
+  adapter relationship to the existing WebSocket API.
 - [Real-time playback buffering issue](realtime-playback-buffering-issue.md):
   problem statement, likely producer/consumer causes, required measurements,
   and constraints for choosing a fix.
