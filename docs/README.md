@@ -68,3 +68,6 @@ When a behavior is implemented, update the main README and
 [interface reference](interface-reference.md) together. Keep proposals marked
 as proposals and recorded user listening reports distinct from reproducible
 checks.
+
+- [Future Rust engine scopes](rust-engine-scopes.md) describes the two paused
+  engine experiments and their acceptance boundaries.

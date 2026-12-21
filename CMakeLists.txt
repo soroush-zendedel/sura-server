@@ -98,3 +98,28 @@ endif()
 message(STATUS "sura-server native runtime and WebSocket service targets enabled")
 
 include(cmake/DeveloperTools.cmake)
+
+# Rust is opt-in. Both executables share this build's qwen-core and ggml.
+option(SURA_BUILD_RUST_EXPERIMENT "Build the Rust native adapter experiment" OFF)
+if(SURA_BUILD_RUST_EXPERIMENT)
+    find_program(SURA_CARGO cargo REQUIRED)
+    set(rust_source "${CMAKE_CURRENT_SOURCE_DIR}/sura-server-rust")
+    set(rust_target "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+    file(GLOB_RECURSE rust_inputs CONFIGURE_DEPENDS "${rust_source}/src/*.rs")
+    add_custom_command(
+        OUTPUT "${rust_target}/release/libsura_server_rust.a"
+        COMMAND "${CMAKE_COMMAND}" -E env "CARGO_TARGET_DIR=${rust_target}"
+            "${SURA_CARGO}" build --release --locked --offline
+            --manifest-path "${rust_source}/Cargo.toml"
+        DEPENDS ${rust_inputs} "${rust_source}/Cargo.toml" "${rust_source}/Cargo.lock"
+        VERBATIM)
+    add_custom_target(sura-rust-library DEPENDS "${rust_target}/release/libsura_server_rust.a")
+    add_executable(sura-rust-native sura-server-rust/entry.cpp sura-server-rust/native.cpp)
+    add_dependencies(sura-rust-native sura-rust-library)
+    target_link_libraries(sura-rust-native PRIVATE
+        "${rust_target}/release/libsura_server_rust.a" qwen-core Threads::Threads ${CMAKE_DL_LIBS} m)
+    if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+        add_test(NAME rust-server-loopback COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test-rust-server.py" $<TARGET_FILE:sura-rust-native>)
+    endif()
+endif()

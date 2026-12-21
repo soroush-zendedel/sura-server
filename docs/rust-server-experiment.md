@@ -1,7 +1,12 @@
 # Rust server experiment
 
-**Status — proposed on `experiment/rust-server`.** The C++ baseline is
-`c1dc0b3`. Implementation starts in a future change. The [project README](../README.md)
+**Status — paused for future work.** See the [two engine rewrite scopes](rust-engine-scopes.md).
+
+**Checkpoint — milestones 1–3 implemented, initial comparison complete on `experiment/rust-server`.** The C++
+baseline with configurable seeds is `4133d4c`. The native adapter is implemented
+under `sura-server-rust/`. The initial WebSocket slice passed live checks.
+Turn control, concurrency admission and cancellation passed focused checks.
+The seed-42 long-text comparison passed with identical PCM across all 18 turns. The [project README](../README.md)
 defines requirements and acceptance. The [WebSocket reference](websocket-protocol.md)
 defines message ordering and framing. This plan covers a limited experiment.
 
@@ -62,6 +67,46 @@ continue to work with only the C++ prerequisites.
 4. Record the archive and ggml file hashes for both executables. Verify
    loaded library paths. Fail the comparison if the two builds differ in
    native inputs. Keep the vendored sources unchanged.
+
+## Implemented native synthesis command
+
+The opt-in `sura-rust-native` executable runs Rust configuration, reference
+WAV parsing, context ownership, synthesis callbacks, PCM conversion and WAV
+output. A small `native.cpp` bridge uses the pinned C API defaults and
+structures, avoiding duplicated versioned structure layouts in Rust.
+This replaces the proposed direct structure bindings for milestone 1.
+The bridge links the same `qwen-core` target as C++. The WebSocket layer uses pinned tungstenite, serde_json and url dependencies.
+Cargo.lock pins the complete dependency graph.
+
+With Rust and Cargo 1.75 or later on PATH, fetch the locked dependencies
+once, then configure and build
+
+```sh
+cargo fetch --manifest-path sura-server-rust/Cargo.toml --locked
+cmake --preset release-clang -DGGML_OPENMP=OFF -DSURA_ENABLE_BLAS=OFF \
+  -DSURA_BUILD_RUST_EXPERIMENT=ON
+cmake --build --preset release-clang
+cargo test --manifest-path sura-server-rust/Cargo.toml --locked --offline
+cargo fmt --manifest-path sura-server-rust/Cargo.toml -- --check
+ctest --preset release-clang
+```
+
+Generate speech using explicit local assets and an unused output filename
+
+```sh
+taskset -c "$PHYSICAL_CPUS" build/release-clang/sura-rust-native \
+  "$TALKER" "$CODEC" personas/default/neutral.wav \
+  outputs/rust-native.wav "Hello there." 41 3 3
+```
+
+Select `PHYSICAL_CPUS` from process-visible physical cores. The final two
+arguments explicitly set talker and codec thread counts. The command forces
+CPU overlap and stream width four. It does not read `.env`.
+It refuses to overwrite output files. An error after creation can leave a
+partial WAV for diagnosis. The adapter is confined to its owning thread.
+Callbacks encode borrowed samples before returning, reject nonfinite audio
+and catch Rust panics. The file command writes synchronously. The server
+uses the bounded worker queue documented below. This command is a development check, with no network listener.
 
 ## Milestone 1 — native adapter
 
@@ -180,3 +225,168 @@ Investigate repeatable audio differences and performance changes beyond
 run-to-run variation. Numeric performance thresholds remain open. Conclude
 with a decision to expand, revise or retire the experiment and the evidence
 for that decision.
+
+## Milestone 1 verification record
+
+The adapter was built with Rust/Cargo 1.75.0 and Clang 20 on Linux.
+The toolchain was extracted into the ignored build directory because Rust
+was absent and the rustup HTTPS endpoint was unreachable. Native builds
+used CPU overlap with OpenMP and BLAS disabled. Both executables link the
+same CMake qwen-core target and resolve ggml from the same build directory.
+
+- Offline locked Cargo tests passed three checks for PCM fixture bytes,
+  nonfinite sample rejection and callback write failure.
+- The six Clang C++ checks passed.
+- A live local-model check with the bundled licensed neutral voice, seed 41,
+  stream width four, three talker and three codec threads produced 19,200
+  samples at 24 kHz. CPU affinity selected CPUs 0–5 on the development host.
+- Repeating the seeded command produced a byte-identical WAV. Missing
+  model initialization returned an error without creating an output file.
+  Rust formatting and local documentation link checks passed. Clippy was
+  unavailable in the extracted toolchain.
+- This is adapter correctness evidence. Cross-language audio comparison,
+  performance comparisons remain open. No Rust performance or quality advantage has been established.
+
+
+## Implemented WebSocket slice
+
+Start the optional executable with explicit local assets and positive thread
+counts. The address must be loopback. Variables below select local model
+files and the process-visible physical CPU set.
+
+```sh
+SURA_SEED=41 taskset -c "$PHYSICAL_CPUS" build/release-clang/sura-rust-native \
+  serve 127.0.0.1:1129 "$TALKER" "$CODEC" personas/default/neutral.wav 3 3
+python3 tools/rust-websocket-smoke.py --port 1129 \
+  --output-dir outputs/rust-websocket-check
+```
+
+The smoke output directory must be new. It receives three WAVs and a JSON
+report of sample counts, frame counts and PCM hashes.
+
+The service requires `/v1/tts` and subprotocol `sura.tts.v1`.
+It sends `ready` after loading assets, or `not_ready` when loading fails.
+It never downloads models. Each start requires `delivery_mode: "realtime"`.
+Only omitted or explicit `default` persona and `neutral` profile are
+accepted. The process environment `SURA_SEED` defaults to -1. This prototype
+does not load `.env`. A start seed overrides it for that turn.
+
+Supported controls are `start`, `text`, `end` and `cancel`. The start acknowledgement
+echoes the seed and delivery mode. Text pieces concatenate verbatim, up to
+16 KiB per text control and 48 KiB per turn. Synthesis begins at end.
+Each native PCM callback is sent through ordered SURA binary frames before
+`turn_complete`. Empty text completes without audio. IDs must contain
+1–128 UTF-8 bytes and cannot repeat on a connection. After 1,024 accepted
+turns the client must reconnect. WebSocket message/frame limits are 64 KiB.
+
+One dedicated worker creates, conditions, uses and destroys the native context.
+Up to 32 connection threads handle reads and ordered writes independently.
+A global reservation admits one turn at a time, including turns awaiting
+text or end. Competing clients receive `busy` and can retry the same ID
+after release. The worker keeps the reservation after disconnect until native
+inference has stopped.
+
+Text remains bounded to 48 KiB per turn. The work queue holds one job.
+The audio queue defaults to a 1 MiB budget. Set
+`SURA_RUST_AUDIO_QUEUE_BYTES` to an integer from 65536 through 1048576 in the
+process environment before startup to change it. Queue capacity budgets each
+4096-byte PCM block plus the largest allowed SURA header. There can additionally
+be one block in the native callback and one frame being written, along with
+tungstenite's 64 KiB write buffer and operating-system socket buffers.
+A full audio queue immediately stops production and reports
+`output_backpressure` after the worker finishes. It does not block the native
+callback waiting for a slow client.
+
+A cancel before end immediately discards pending text. During inference it
+sets the native cancellation callback, discards uncommitted audio and waits
+for worker completion. Audio already handed to the socket precedes the
+`cancelled` event. No audio from that turn is sent after the acknowledgement.
+A client whose socket cannot flush receives no cancellation acknowledgement
+until flushing succeeds. A write stalled for five seconds closes the session.
+Idle reads expire after 300 seconds. Disconnects signal cancellation and free
+admission once native inference returns.
+
+The pinned engine checks cancellation during generation, but a long native
+prefill can delay it. The live check below observed a delay of about 2.8 seconds.
+Do not assume immediate interruption of model computation.
+
+SIGINT and SIGTERM stop admission, cancel active session work, join connection
+threads and then join the native worker before releasing the model. Incomplete
+handshakes have a five-second timeout. Shutdown can also wait for native
+prefill to return.
+
+Profile, silence, dialogue, HTTP discovery/admin and WebRTC remain unsupported.
+Text is still concatenated and synthesized only after end. Streaming text
+segmentation and full feature parity are separate work.
+
+### Milestone 2 verification record
+
+Rust/Cargo 1.75.0 and Clang 20 built the server on the same host as milestone
+1 with CPU overlap, OpenMP/BLAS disabled, stream width four and three talker
+plus three codec threads.
+
+- Four Rust unit tests passed, including malformed start/seed validation.
+- The model-free Rust loopback test checked the upgrade path, required
+  subprotocol, `not_ready` event and start rejection with missing assets.
+- The live smoke passed three turns on one connection with bundled neutral
+  conditioning and the local 0.6B Base Q4_K_M model pair. Each turn emitted
+  19,200 samples in ten correctly sequenced audio frames. Explicit and
+  inherited seed 41 yielded identical PCM. Seed 42 yielded different PCM.
+  Split text input and terminal ordering passed. Unsupported modes/profiles,
+  malformed seeds and duplicate IDs were rejected.
+- Local listening artifacts are in `outputs/rust-websocket-phase2/`.
+  This is a functional check, with no cross-language quality or performance
+  conclusion.
+
+
+## Milestone 3 verification record
+
+The Clang CPU overlap build with bundled neutral conditioning and seed 42
+passed the following focused checks. These are local reproducible checks,
+not user-reported listening results.
+
+```sh
+cargo test --manifest-path sura-server-rust/Cargo.toml --locked --offline
+ctest --preset release-clang --output-on-failure
+python3 tools/rust-control-check.py --port 1129
+```
+
+The control check requires a ready Rust server on the selected port and generates
+short speech plus cancellation stress turns. It checks the 48 KiB input bound,
+busy admission across two clients, retry with the previously rejected ID,
+cancel before end, cancel during prefill and after first audio, no old-turn
+frames after acknowledgement, successful subsequent speech, and disconnect
+recovery.
+
+The live run measured cancellation acknowledgement delays of 0.0004 seconds
+before end, 2.7703 seconds during long prefill and 0.0054 seconds after first
+audio. These timings describe one run, not latency guarantees. SIGTERM during
+another long prefill returned exit status zero after 1.9182 seconds and logged
+`rust websocket shutdown complete`.
+
+Eight Rust tests passed. A deterministic fake-worker loopback check injects
+late audio after cancellation and forces output pressure, then verifies
+terminal ordering and admission release. Unit checks also fill the bounded
+callback queue and verify nonblocking cancellation and reservation ownership
+after a session drops. Seven CTest checks passed, including missing-model
+Rust loopback. A fake-producer test also saturated a real loopback socket
+while the client stopped reading. The session timed out, cancelled the worker
+and released admission. The Rust suite completed in 5.78 seconds. Sanitizer
+coverage of the Rust boundary and controlled performance comparisons remain open.
+
+
+## Initial controlled comparison result
+
+The [seed-42 long-text report](backend-benchmarks.md#rust-and-c-websocket-long-text-comparison-seed-42)
+records three alternating paired rounds, with nine measured turns per service
+using the full earlier garden passage. Both servers produced identical PCM
+in every turn. Median first audio was 0.789 seconds for C++ and 0.840 seconds
+for Rust. Median end-to-end RTF was 1.280 and 1.293 respectively. Rust median
+turn time was about 1.0% higher, with overlapping ranges and about 3.1 MiB less
+peak RSS. The services used the same Clang native archive and ggml libraries.
+
+This fulfills the initial experiment's functional and comparison scope.
+The result supports keeping the stable C++ baseline while evaluating further
+Rust work for maintenance or feature benefits. It does not establish a Rust
+performance or quality improvement. Full protocol parity, Rust sanitizer
+coverage and broader hardware validation remain open.

@@ -330,3 +330,86 @@ The local logs, input and WAVs are under
 [the compiler benchmark output](../outputs/benchmarks/compiler-overlap.urCsQlON/).
 The existing [streaming benchmark procedure](../tools/README.md#run-one-c-streaming-benchmark)
 describes the driver and metric definitions.
+
+
+## Rust and C++ WebSocket long-text comparison, seed 42
+
+This local comparison used the same full [garden passage](../tools/fixtures/garden-long-text.txt)
+as the earlier long-text benchmark. Both services used seed 42, the same Clang
+20.1.2 native build, 0.6B Base Q4_K_M model pair and bundled neutral WAV.
+Rust/Cargo was 1.75.0. The i5-10500T process affinity selected physical CPUs
+0–5, excluding SMT siblings, with three talker and three codec threads,
+stream width four and CPU overlap. OpenMP and BLAS were disabled.
+
+Three paired rounds alternated process order C++/Rust, Rust/C++, C++/Rust.
+Each fresh process loaded and conditioned the model, generated one short
+warmup and then three measured long turns, for nine turns per service.
+Both implementations used a 1 MiB audio queue budget and one active turn.
+The C++ conditioning cache was fresh for each process. Native archive,
+ggml, model and voice hashes plus resolved library paths were recorded.
+Both executables resolved the same ggml files from the same build directory.
+
+Timing starts before sending start and ends at turn_complete. First audio
+excludes process initialization and warmup. Peak RSS includes those phases.
+Startup plus voice conditioning is measured together, separately from
+turn timing. Throughput below is nine turns divided by their summed active
+wall times. RTF is end-to-end wall time divided by emitted audio duration.
+Each reported median and range covers nine turns. Repeated startup values
+come from three fresh processes per service.
+
+| Metric | C++ median (range) | Rust median (range) |
+| --- | ---: | ---: |
+| First audio s | 0.789 (0.780–0.819) | 0.840 (0.805–1.011) |
+| Turn wall s | 33.482 (32.191–33.628) | 33.831 (33.231–34.509) |
+| End-to-end RTF | 1.280 (1.231–1.285) | 1.293 (1.270–1.319) |
+| Peak RSS MiB | 3138.359 (3138.164–3138.484) | 3135.277 (3135.207–3135.422) |
+| Startup plus conditioning s | 3.902 (3.866–3.942) | 3.856 (3.845–4.390) |
+| Active turns/minute | 1.807 | 1.774 |
+
+
+Per-round medians for three turns each are shown below.
+
+| Round | Server | First audio s | Turn wall s | RTF | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | cpp | 0.789 | 32.568 | 1.245 | 3138.164 |
+| 1 | rust | 0.840 | 33.644 | 1.286 | 3135.277 |
+| 2 | cpp | 0.789 | 33.482 | 1.280 | 3138.359 |
+| 2 | rust | 0.845 | 33.901 | 1.296 | 3135.207 |
+| 3 | cpp | 0.791 | 33.623 | 1.285 | 3138.363 |
+| 3 | rust | 0.817 | 33.838 | 1.293 | 3135.422 |
+
+
+All 18 turns produced identical decoded PCM, with 627,840 samples and 26.16
+seconds of audio per turn. The two listening WAV files are byte-identical.
+The PCM SHA-256 is
+`00f498884ae103dfb88f11f7c9a3fdc4e20a791610df9250064244e7f0f4184e`.
+
+Rust's median turn time was 1.0% higher in this run. Its smaller peak
+RSS difference was about 3.1 MiB.
+The timing ranges overlap, so this single-workstation check establishes
+neither a general speed advantage nor a regression threshold. It provides
+no evidence of an audio-quality difference when the native inputs match.
+
+Rust sent 327 audio frames per turn and C++ sent 83 because Rust divides
+native callback audio into 4096-byte PCM blocks. The differing frame sizes
+are a candidate for measured transport optimization. This experiment does
+not isolate their contribution to total time.
+
+The review decision is to keep the C++ service as the stable baseline.
+The Rust experiment has passed its bounded-queue, cancellation, recovery,
+shutdown and initial comparison checks. Expansion should be driven by
+feature or maintenance benefits. A full Rust inference-engine rewrite and
+a Rust performance or quality advantage have not been established.
+Thermal drift, background activity and process order can affect this small
+comparison. No OpenBLAS or other backend was run.
+
+- [Listening sample A](../outputs/benchmarks/rust-cpp-long-seed42/listening-A.wav)
+- [Listening sample B](../outputs/benchmarks/rust-cpp-long-seed42/listening-B.wav)
+- [All 18 individual measurements](../outputs/benchmarks/rust-cpp-long-seed42/results.json)
+- [Native input hashes](../outputs/benchmarks/rust-cpp-long-seed42/manifest.json)
+- [Summary and ranges](../outputs/benchmarks/rust-cpp-long-seed42/summary.json)
+
+The executable source was the uncommitted Rust milestones 1–3 on top of
+C++ revision `4133d4c`. See the [driver instructions](../tools/README.md#compare-the-rust-and-c-websocket-servers)
+to reproduce the method. WAVs, raw logs and machine metadata remain local
+ignored artifacts.

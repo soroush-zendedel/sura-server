@@ -779,3 +779,22 @@ Verify at least:
 
 - [`qwentts.cpp` project and public API](https://github.com/KoljaB/qwentts.cpp)
 - [`realtimetts-qwen-native` Python binding and wheel packaging](https://github.com/KoljaB/realtimetts-qwen-native)
+
+The Rust experiment now includes an opt-in native synthesis command. See the
+[experiment build and usage](docs/rust-server-experiment.md#implemented-native-synthesis-command).
+Its initial loopback WebSocket service supports default neutral voice,
+seeded realtime turns and ordered PCM frames. See the
+[implemented WebSocket slice](docs/rust-server-experiment.md#implemented-websocket-slice)
+for launch commands and current limits. A dedicated native worker now supports
+bounded audio buffering, one-turn admission across clients, cancellation
+fencing, disconnect recovery and joined shutdown. Native prefill can delay
+cancellation by several seconds.
+
+The [initial Rust/C++ comparison](docs/backend-benchmarks.md#rust-and-c-websocket-long-text-comparison-seed-42)
+used the earlier long passage and seed 42. All 18 turns produced identical
+PCM. Rust's median turn time was about 1% higher on the recorded host, with
+overlapping timing ranges. The C++ service remains the stable baseline.
+
+Rust experimentation is paused while C++ feature development continues. The
+[two future Rust engine scopes](docs/rust-engine-scopes.md) describe a ggml-backed
+Rust Qwen implementation and a fully Rust CPU inference stack. Both are proposals.

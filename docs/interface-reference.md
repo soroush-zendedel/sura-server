@@ -548,3 +548,17 @@ accepts an empty string (default), `address`, `undefined`, `thread`, `coverage`
 or `profile`. It selects instrumentation for project targets at compile time.
 The executable reads no additional environment variables for these checks.
 See the [quality guide](development/quality.md) for tool targets.
+
+The optional Rust development command and its positional arguments are
+documented in the [Rust experiment](rust-server-experiment.md#implemented-native-synthesis-command).
+Enable it with `SURA_BUILD_RUST_EXPERIMENT=ON`. The `serve LOOPBACK:PORT TALKER CODEC REFERENCE.wav THREADS CODEC_THREADS`
+subcommand starts the initial WebSocket slice. It reads `SURA_SEED` from the
+process environment. See the [implemented contract and limits](rust-server-experiment.md#implemented-websocket-slice).
+
+
+The Rust prototype additionally accepts `SURA_RUST_AUDIO_QUEUE_BYTES` from
+the process environment, from 65536 through 1048576, defaulting to 1048576.
+It admits one turn across at most 32 connections. `cancel` waits for native
+completion before acknowledging and fences subsequent audio. SIGINT/SIGTERM
+cancel sessions and join the inference worker. Native prefill can delay
+cancellation and shutdown. See the [turn-control contract](rust-server-experiment.md#implemented-websocket-slice).

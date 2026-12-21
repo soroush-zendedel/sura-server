@@ -70,3 +70,5 @@ Thumbs.db
 
 # Local Codex session transcript, which can include terminal/environment data
 /codex-session-*
+
+/sura-server-rust/target/

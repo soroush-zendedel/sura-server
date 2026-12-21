@@ -600,3 +600,71 @@ Record the build, selected CPU set, model pair, backend, execution mode and
 queue limits with the results. Compare the same input and report sample
 counts because output length varies. For cancellation, concurrency and
 disconnects run the full acceptance command separately.
+
+The optional Rust native synthesis check is built through CMake. See the
+[Rust command and verification record](../docs/rust-server-experiment.md#implemented-native-synthesis-command)
+for its explicit asset, seed and thread arguments.
+
+
+For the Rust WebSocket slice, start the prototype with `SURA_SEED=41`,
+then use a fresh output directory
+
+```sh
+python3 tools/rust-websocket-smoke.py --port 1129 --output-dir outputs/rust-websocket-check
+```
+
+This tests three successive turns, seed inheritance/overrides, binary
+framing, completion order and rejected controls. It saves paired listening
+WAVs and PCM hashes. See the [Rust WebSocket contract](../docs/rust-server-experiment.md#implemented-websocket-slice)
+for its current limitations.
+
+
+Check Rust admission, cancellation fencing and disconnect recovery against
+a ready server with
+
+```sh
+python3 tools/rust-control-check.py --port 1129
+```
+
+This generates seed-42 speech and reports cancellation delays. It exercises
+two clients and verifies successful speech after cancellation/disconnect.
+See the [verification record](../docs/rust-server-experiment.md#milestone-3-verification-record)
+for measured limits and remaining checks.
+
+## Compare the Rust and C++ WebSocket servers
+
+Build both optional Rust and C++ executables in one Clang build directory
+using the [Rust build procedure](../docs/rust-server-experiment.md#implemented-native-synthesis-command).
+Select explicit local model paths as `TALKER` and `CODEC`, and choose
+`PHYSICAL_CPUS` from the process-visible physical cores. The saved
+[garden passage](fixtures/garden-long-text.txt) is the same full text used
+in the earlier long-text benchmarks.
+
+```sh
+python3 tools/compare-rust-cpp.py --backend cpu \
+  --build-dir build/release-clang \
+  --text tools/fixtures/garden-long-text.txt \
+  --talker "$TALKER" --codec "$CODEC" \
+  --voice personas/default/neutral.wav \
+  --cpus "$PHYSICAL_CPUS" --threads 3 --codec-threads 3 --seed 42 \
+  --output-dir outputs/benchmarks/rust-cpp-long-seed42
+```
+
+This driver runs CPU overlap only, alternating C++/Rust order across three
+paired rounds. Each fresh process receives one short warmup and three measured
+long turns. Timing starts before sending start and ends at turn_complete.
+First audio excludes startup and warmup. Startup plus conditioning is reported
+separately as one combined measurement. Peak RSS is the process high-water
+mark, including startup and warmup.
+
+The output includes WAVs, raw rows, the text, native input hashes and resolved
+library paths. It rejects native ggml libraries resolving outside the shared
+build directory and stops on different decoded PCM hashes. The Rust frame
+count can differ because it splits native callback audio into smaller frames.
+Samples and decoded PCM must match. Completed turns are preserved when the
+same command resumes. An interrupted partial process receives a fresh warmup
+before its remaining turns. Changed inputs require a new output directory.
+
+Read the [measured comparison](../docs/backend-benchmarks.md#rust-and-c-websocket-long-text-comparison-seed-42)
+for results and limitations. The [project README](../README.md) defines
+product requirements.
