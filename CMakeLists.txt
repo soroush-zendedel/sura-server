@@ -41,6 +41,16 @@ if(BUILD_TESTING)
     add_executable(test-protocol-core tests/test-protocol-core.cpp)
     target_link_libraries(test-protocol-core PRIVATE sura-protocol-core)
     add_test(NAME protocol-core COMMAND test-protocol-core)
+    add_executable(test-admission tests/test-admission.cpp)
+    target_link_libraries(test-admission PRIVATE sura-protocol-core)
+    add_test(NAME admission COMMAND test-admission)
+
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME server-loopback COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-server.py $<TARGET_FILE:sura-server>)
+        set_tests_properties(server-loopback PROPERTIES TIMEOUT 45 LABELS integration)
+    endif()
 endif()
 
 message(STATUS "sura-server native runtime and WebSocket service targets enabled")

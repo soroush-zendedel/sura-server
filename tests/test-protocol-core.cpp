@@ -1,7 +1,7 @@
 // Focused executable checks for protocol-core bounds, turn lifecycle, and admission behavior.
 #include "sura-server/protocol_core.hpp"
 
-#include <cassert>
+#include "check.hpp"
 #include <memory>
 #include <string>
 
@@ -19,52 +19,52 @@ int main() {
     ProtocolCore other_connection(limits, admission);
     other_connection.set_service_state(ServiceState::ready);
 
-    assert(core.start("a") == CoreStatus::not_ready);
+    CHECK(core.start("a") == CoreStatus::not_ready);
     core.set_service_state(ServiceState::ready);
-    assert(core.start("") == CoreStatus::invalid);
-    assert(core.start("12345") == CoreStatus::invalid);
-    assert(core.start("a") == CoreStatus::accepted);
-    assert(other_connection.start("rmt") == CoreStatus::busy);
-    assert(core.start("b") == CoreStatus::busy);
-    assert(core.append_text("missing", "x") == CoreStatus::unknown_turn);
-    assert(core.append_text("a", "") == CoreStatus::invalid);
-    assert(core.append_text("a", "12345") == CoreStatus::limit_exceeded);
-    assert(core.append_text("a", "1234") == CoreStatus::accepted);
-    assert(core.append_text("a", "xy") == CoreStatus::limit_exceeded);
-    assert(core.pending_text_bytes() == 4);
+    CHECK(core.start("") == CoreStatus::invalid);
+    CHECK(core.start("12345") == CoreStatus::invalid);
+    CHECK(core.start("a") == CoreStatus::accepted);
+    CHECK(other_connection.start("rmt") == CoreStatus::busy);
+    CHECK(core.start("b") == CoreStatus::busy);
+    CHECK(core.append_text("missing", "x") == CoreStatus::unknown_turn);
+    CHECK(core.append_text("a", "") == CoreStatus::invalid);
+    CHECK(core.append_text("a", "12345") == CoreStatus::limit_exceeded);
+    CHECK(core.append_text("a", "1234") == CoreStatus::accepted);
+    CHECK(core.append_text("a", "xy") == CoreStatus::limit_exceeded);
+    CHECK(core.pending_text_bytes() == 4);
     auto chunk = core.take_text("a");
-    assert(chunk && *chunk == "1234");
-    assert(core.pending_text_bytes() == 0);
-    assert(core.append_text("a", "abcd") == CoreStatus::accepted);
-    assert(core.take_text("a").value() == "abcd");
-    assert(core.append_text("a", "efgh") == CoreStatus::accepted);
-    assert(core.append_text("a", "i") == CoreStatus::limit_exceeded);
-    assert(core.end_input("a") == CoreStatus::accepted);
-    assert(core.append_text("a", "z") == CoreStatus::turn_closed);
-    assert(core.complete("a") == CoreStatus::invalid_state);
-    assert(core.take_text("a").value() == "efgh");
-    assert(core.complete("a") == CoreStatus::accepted);
-    assert(other_connection.start("rmt") == CoreStatus::accepted);
-    assert(other_connection.request_cancel("rmt") == CoreStatus::accepted);
-    assert(other_connection.acknowledge_cancel_after_output_fence("rmt") == CoreStatus::accepted);
-    assert(core.start("a") == CoreStatus::duplicate_turn);
-    assert(core.start("b") == CoreStatus::accepted);
-    assert(core.append_text("b", "data") == CoreStatus::accepted);
-    assert(core.request_cancel("b") == CoreStatus::accepted);
-    assert(core.turn_state("b") == TurnState::cancel_pending);
-    assert(core.active_turn_id() == std::optional<std::string>("b"));
-    assert(core.acknowledge_cancel_after_output_fence("b") == CoreStatus::accepted);
-    assert(core.turn_state("b") == TurnState::cancelled);
-    assert(!core.active_turn_id());
-    assert(core.start("c") == CoreStatus::accepted);
-    assert(core.append_text("c", "bad") == CoreStatus::accepted);
-    assert(core.fail("c") == CoreStatus::accepted);
-    assert(core.turn_state("c") == TurnState::failed);
-    assert(core.pending_text_bytes() == 0);
-    assert(core.start("d") == CoreStatus::limit_exceeded);
+    CHECK(chunk && *chunk == "1234");
+    CHECK(core.pending_text_bytes() == 0);
+    CHECK(core.append_text("a", "abcd") == CoreStatus::accepted);
+    CHECK(core.take_text("a").value() == "abcd");
+    CHECK(core.append_text("a", "efgh") == CoreStatus::accepted);
+    CHECK(core.append_text("a", "i") == CoreStatus::limit_exceeded);
+    CHECK(core.end_input("a") == CoreStatus::accepted);
+    CHECK(core.append_text("a", "z") == CoreStatus::turn_closed);
+    CHECK(core.complete("a") == CoreStatus::invalid_state);
+    CHECK(core.take_text("a").value() == "efgh");
+    CHECK(core.complete("a") == CoreStatus::accepted);
+    CHECK(other_connection.start("rmt") == CoreStatus::accepted);
+    CHECK(other_connection.request_cancel("rmt") == CoreStatus::accepted);
+    CHECK(other_connection.acknowledge_cancel_after_output_fence("rmt") == CoreStatus::accepted);
+    CHECK(core.start("a") == CoreStatus::duplicate_turn);
+    CHECK(core.start("b") == CoreStatus::accepted);
+    CHECK(core.append_text("b", "data") == CoreStatus::accepted);
+    CHECK(core.request_cancel("b") == CoreStatus::accepted);
+    CHECK(core.turn_state("b") == TurnState::cancel_pending);
+    CHECK(core.active_turn_id() == std::optional<std::string>("b"));
+    CHECK(core.acknowledge_cancel_after_output_fence("b") == CoreStatus::accepted);
+    CHECK(core.turn_state("b") == TurnState::cancelled);
+    CHECK(!core.active_turn_id());
+    CHECK(core.start("c") == CoreStatus::accepted);
+    CHECK(core.append_text("c", "bad") == CoreStatus::accepted);
+    CHECK(core.fail("c") == CoreStatus::accepted);
+    CHECK(core.turn_state("c") == TurnState::failed);
+    CHECK(core.pending_text_bytes() == 0);
+    CHECK(core.start("d") == CoreStatus::limit_exceeded);
 
     core.set_service_state(ServiceState::stopping);
-    assert(core.start("d") == CoreStatus::not_ready);
-    assert(std::string(to_string(CoreStatus::busy)) == "busy");
-    assert(std::string(to_string(TurnState::cancel_pending)) == "cancel_pending");
+    CHECK(core.start("d") == CoreStatus::not_ready);
+    CHECK(std::string(to_string(CoreStatus::busy)) == "busy");
+    CHECK(std::string(to_string(TurnState::cancel_pending)) == "cancel_pending");
 }
