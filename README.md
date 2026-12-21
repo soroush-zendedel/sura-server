@@ -19,7 +19,12 @@ available; install it with `sudo apt install ./sura-server_0.1.2_amd64.deb`
 and remove it with `sudo apt remove sura-server`. Model weights are not
 included. The current release is
 [`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2);
-the initial Yalda prerelease is also available.
+its released server binary has the CPU backend only, with overlap and
+serialized execution modes. OpenBLAS, oneMKL, and BLIS require separate builds.
+The next planned release, tag `v0.2.0` with title `yalda-midnight`, prepares
+CPU and OpenBLAS Linux archives and Debian packages. The OpenBLAS archive
+bundles its runtime; its `.deb` asks APT for `libopenblas0-pthread`.
+The initial Yalda prerelease is also available.
 See the [release guide](docs/first-release.md).
 
 ## Start here
@@ -29,6 +34,7 @@ See the [release guide](docs/first-release.md).
 - [Configure the service](docs/interface-reference.md) and [send a turn](docs/websocket-protocol.md).
 - [Find a component](src/README.md), [trace a request](docs/architecture/overview.md) or [run quality checks](docs/development/quality.md).
 - [Review design decisions](docs/decisions/README.md) and [maintenance verification](docs/code-quality-and-maintainability-plan.md).
+- [Released binary backend capability audit](docs/release-backend-capabilities.md).
 - [Rust server experiment](docs/rust-server-experiment.md) records the paused prototype and future work.
 - Read the [security boundaries](SECURITY.md) before connecting other services.
 - Check the [dependency inventory](docs/development/dependencies.md) and [changelog](CHANGELOG.md).

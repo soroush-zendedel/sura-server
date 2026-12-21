@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build libboost-system-dev libboost-json-dev python3
+          sudo apt-get install -y build-essential cmake ninja-build libboost-system-dev libboost-json-dev libopenblas-pthread-dev python3
       - run: |
           python3 tests/test-source-archive.py
           python3 tools/source-archive.py --output build/dist/sura-server-source.tar.gz
@@ -94,6 +94,13 @@ jobs:
             --build-dir build/release --output-dir build/dist
           (cd build/dist && sha256sum --check sura-server-linux-x86_64-v0.0.0-ci.tar.gz.sha256)
           (cd build/dist && sha256sum --check sura-server_0.0.0~ci_amd64.deb.sha256)
+          cmake --preset release-openblas
+          cmake --build --preset release-openblas
+          ctest --preset release-openblas --output-on-failure
+          tools/package-linux-release.sh --version v0.0.0-ci --backend openblas \
+            --build-dir build/release-openblas --output-dir build/dist
+          (cd build/dist && sha256sum --check sura-server-linux-x86_64-v0.0.0-ci-openblas.tar.gz.sha256)
+          (cd build/dist && sha256sum --check sura-server-openblas_0.0.0~ci_amd64.deb.sha256)
 
   release-linux:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -113,11 +120,14 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libboost-system-dev libboost-json-dev
+          sudo apt-get install -y ninja-build libboost-system-dev libboost-json-dev libopenblas-pthread-dev
       - run: |
           cmake --preset release-gcc
           cmake --build --preset release-gcc
           ctest --preset release-gcc --output-on-failure
+          cmake --preset release-openblas
+          cmake --build --preset release-openblas
+          ctest --preset release-openblas --output-on-failure
       - name: Package and verify Linux release
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
@@ -125,16 +135,47 @@ jobs:
             --version "$GITHUB_REF_NAME" \
             --build-dir build/release-gcc \
             --output-dir build/dist
+          tools/package-linux-release.sh \
+            --version "$GITHUB_REF_NAME" --backend openblas \
+            --build-dir build/release-openblas \
+            --output-dir build/dist
           cd build/dist
           sha256sum --check "sura-server-linux-x86_64-$GITHUB_REF_NAME.tar.gz.sha256"
+          sha256sum --check "sura-server-linux-x86_64-$GITHUB_REF_NAME-openblas.tar.gz.sha256"
           deb_version="${GITHUB_REF_NAME#v}"
           deb_version="${deb_version//-/\~}"
           sha256sum --check "sura-server_${deb_version}_amd64.deb.sha256"
+          sha256sum --check "sura-server-openblas_${deb_version}_amd64.deb.sha256"
           dpkg-deb --info "sura-server_${deb_version}_amd64.deb"
+          dpkg-deb --info "sura-server-openblas_${deb_version}_amd64.deb"
+          dpkg-deb --field "sura-server-openblas_${deb_version}_amd64.deb" Depends | grep -F libopenblas0-pthread
           mkdir extracted
           tar -xzf "sura-server-linux-x86_64-$GITHUB_REF_NAME.tar.gz" -C extracted
           test -x "extracted/sura-server-linux-x86_64-$GITHUB_REF_NAME/install.sh"
           test -f "extracted/sura-server-linux-x86_64-$GITHUB_REF_NAME/licenses/NOTICE"
+          mkdir extracted-openblas
+          tar -xzf "sura-server-linux-x86_64-$GITHUB_REF_NAME-openblas.tar.gz" -C extracted-openblas
+          test -x "extracted-openblas/sura-server-linux-x86_64-$GITHUB_REF_NAME-openblas/install.sh"
+          test -f "extracted-openblas/sura-server-linux-x86_64-$GITHUB_REF_NAME-openblas/lib/libopenblas.so.0"
+          docker run --rm -e DEB_VERSION="$deb_version" \
+            --mount "type=bind,src=$PWD,dst=/release,readonly" ubuntu:24.04 bash -ec '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y "/release/sura-server-openblas_${DEB_VERSION}_amd64.deb"
+              sura-server --help >/dev/null
+              test ! -e /usr/lib/sura-server-openblas/lib/libopenblas.so.0
+              LD_LIBRARY_PATH=/usr/lib/sura-server-openblas/lib ldd /usr/lib/sura-server-openblas/bin/sura-server | grep "libopenblas.so.0 => /usr/lib/"
+            '
+          docker run --rm -e RELEASE_TAG="$GITHUB_REF_NAME" \
+            --mount "type=bind,src=$PWD,dst=/release,readonly" ubuntu:24.04 bash -ec '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y tar gzip libstdc++6
+              if dpkg-query -W libopenblas0-pthread >/dev/null 2>&1; then exit 1; fi
+              mkdir /tmp/sura
+              tar -xzf "/release/sura-server-linux-x86_64-$RELEASE_TAG-openblas.tar.gz" -C /tmp/sura
+              package="/tmp/sura/sura-server-linux-x86_64-$RELEASE_TAG-openblas"
+              "$package/sura-server" --help >/dev/null
+              LD_LIBRARY_PATH="$package/lib" ldd "$package/bin/sura-server" | grep "libopenblas.so.0 => $package/lib/libopenblas.so.0"
+            '
       - name: Publish verified assets as a GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,17 +191,22 @@ jobs:
             release_title="yalda"
             release_heading="Yalda special Linux x86_64 binary preview"
             prerelease=true
+          elif [[ "$tag" == "v0.2.0" ]]; then
+            release_title="yalda-midnight"
+            release_heading="Yalda Midnight Linux x86_64 binary release"
           elif [[ "$tag" =~ (alpha|beta|rc) ]]; then
             prerelease=true
           fi
           printf '## %s\n\n' "$release_heading" > "$notes_file"
           cat >> "$notes_file" <<'EOF'
 
-          This release contains a native CPU server, its project runtime libraries, the launcher, a user installer, license notices, and the licensed default persona. It targets Ubuntu 24.04 x86_64 and compatible systems with glibc 2.39 or newer.
+          This release contains CPU and OpenBLAS server builds, the launcher, a user installer, license notices, and the licensed default persona. It targets Ubuntu 24.04 x86_64 and compatible systems with glibc 2.39 or newer.
 
           Extract the archive and run `./install.sh`. The installer puts the command in `~/.local/bin` and installs the default persona offline. Model weights are not included; `sura-server --download-models` explicitly downloads the pinned default pair.
 
           Ubuntu 24.04 x86_64 users can install the `.deb` with `sudo apt install ./sura-server_VERSION_amd64.deb`. Debian package removal is `sudo apt remove sura-server`.
+
+          OpenBLAS users can install `sura-server-openblas_VERSION_amd64.deb` with apt; APT installs the `libopenblas0-pthread` runtime dependency. Its tar archive bundles OpenBLAS. The OpenBLAS build defaults to the BLAS backend; set `SURA_BACKEND=cpu` or pass `--backend cpu` to use CPU kernels.
 
           Uninstall with `sura-server --uninstall`. This removes the program, setup and cache while keeping model and persona folders. Add `--remove-models` or `--remove-personas` to request deleting those folders; interactive use asks for confirmation.
 
@@ -175,4 +221,8 @@ jobs:
             "build/dist/sura-server-linux-x86_64-$tag.tar.gz.sha256" \
             "build/dist/sura-server_${deb_version}_amd64.deb" \
             "build/dist/sura-server_${deb_version}_amd64.deb.sha256" \
+            "build/dist/sura-server-linux-x86_64-$tag-openblas.tar.gz" \
+            "build/dist/sura-server-linux-x86_64-$tag-openblas.tar.gz.sha256" \
+            "build/dist/sura-server-openblas_${deb_version}_amd64.deb" \
+            "build/dist/sura-server-openblas_${deb_version}_amd64.deb.sha256" \
             "${release_options[@]}"

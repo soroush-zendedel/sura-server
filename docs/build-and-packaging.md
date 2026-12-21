@@ -150,7 +150,8 @@ weights as a build side effect.
 
 The native Release presets each configure a separate build directory.
 With Ninja and the build dependencies installed, install GCC and G++ for
-the GCC preset or Clang and Clang++ for the Clang preset.
+the GCC presets or Clang and Clang++ for the Clang preset. The
+`release-openblas` preset uses GCC and enables OpenBLAS.
 
 ```bash
 cmake --preset release-gcc
@@ -158,13 +159,17 @@ cmake --build --preset release-gcc --target sura-server
 
 cmake --preset release-clang
 cmake --build --preset release-clang --target sura-server
+
+cmake --preset release-openblas
+cmake --build --preset release-openblas --target sura-server
 ```
 
-The executables are `build/release-gcc/sura-server` and
-`build/release-clang/sura-server`. Both accept the same server options.
-These presets disable optional BLAS by default. To enable OpenBLAS with
-the Clang preset, for example, add `-DSURA_ENABLE_BLAS=ON
--DGGML_BLAS_VENDOR=OpenBLAS` to the configure command.
+The executables are `build/release-gcc/sura-server`,
+`build/release-clang/sura-server`, and `build/release-openblas/sura-server`.
+They accept the same server options. The GCC and Clang presets disable
+optional BLAS; `release-openblas` enables the OpenBLAS vendor. The OpenBLAS
+build retains the CPU backend and supports runtime selection with
+`--backend cpu|blas` or `SURA_BACKEND=cpu|blas`.
 
 For a custom build, use `-DSURA_COMPILER=gcc` or
 `-DSURA_COMPILER=clang` in a fresh CMake build directory. The choice
@@ -183,10 +188,11 @@ For a comparison using the benchmark's threading settings, add
 `-DGGML_OPENMP=OFF` for both compilers. Compiler selection happens at
 build time. Start the resulting executable normally.
 
-Local verification on Ubuntu 24.04 built both Release presets and passed
-all six model-free tests with GCC 13.3 and Clang 20.1.2. Run
-`ctest --preset release-gcc` or `ctest --preset release-clang` after
-building the full preset. The configure step also rejected an unknown
+Local verification on Ubuntu 24.04 built the GCC CPU and OpenBLAS presets and
+passed all six model-free tests with GCC 13.3; GCC and Clang CPU builds also
+passed their checks. Run `ctest --preset release-gcc`,
+`ctest --preset release-clang`, or `ctest --preset release-openblas` after
+building the matching preset. The configure step also rejected an unknown
 compiler selector and a Clang request in a build directory configured for GCC.
 
 ## Docker multi-stage build

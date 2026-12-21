@@ -330,4 +330,20 @@ if $fresh_start; then
   flock --shared "$session_lock"
 fi
 cd -- "$config_dir"
-run_native --env-file "$config_file" "${arguments[@]}"
+default_backend_args=()
+if [[ -f "$package_dir/.sura-server-openblas" && ! -v SURA_BACKEND ]]; then
+  backend_is_saved=false
+  if [[ -f "$config_file" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      trim "${line%%=*}"
+      if [[ "${REPLY#export }" == SURA_BACKEND ]]; then
+        backend_is_saved=true
+        break
+      fi
+    done < "$config_file"
+  fi
+  if ! $backend_is_saved; then
+    default_backend_args=(--backend blas)
+  fi
+fi
+run_native --env-file "$config_file" "${default_backend_args[@]}" "${arguments[@]}"

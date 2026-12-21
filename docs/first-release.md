@@ -4,16 +4,26 @@ The release workflow builds and verifies Linux x86_64 tar.gz and Debian `.deb`
 packages from a version tag on `main`, then publishes each package and its
 SHA-256 file as a GitHub release. The initial Yalda prerelease is [`yalda`
 (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
-The current regular release is [`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2). It publishes both a tar.gz archive and an amd64 Debian package, each with a SHA-256 sidecar.
+The current regular release is
+[`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2).
+It publishes the CPU tar.gz archive and amd64 Debian package, each with a
+SHA-256 sidecar. The planned `v0.2.0` release is titled `yalda-midnight` and
+adds separate CPU and OpenBLAS assets.
 The [README](../README.md) defines supported behavior.
 
 ## Included scope
 
-Both packages contain the native server, license notices and licensed default
-persona. The tar.gz includes the launcher and user installer. The `.deb`
-installs under `/usr/lib/sura-server`, provides `/usr/bin/sura-server`, and
-uses the bundled persona offline. Both bundle project ggml, Boost JSON and
-OpenMP runtime libraries. Install the `.deb` with `sudo apt install ./sura-server_VERSION_amd64.deb`; remove it with `sudo apt remove sura-server`. They target Ubuntu 24.04
+The planned `v0.2.0` backend variants contain the native server, license
+notices and licensed default persona. CPU assets use package name
+`sura-server`; OpenBLAS Debian
+assets use `sura-server-openblas` and declare `libopenblas0-pthread` as a
+dependency. The two `.deb` flavors conflict because both provide
+`/usr/bin/sura-server`; install one flavor with `sudo apt install ./PACKAGE.deb`
+and remove it with the matching `sudo apt remove PACKAGE_NAME` command. The
+OpenBLAS tar archive bundles OpenBLAS so it does not need a host BLAS package.
+Both archives include the launcher and user installer. They use the bundled
+persona offline and include project ggml, Boost JSON and OpenMP runtime
+libraries. They target Ubuntu 24.04
 x86_64 and systems with glibc 2.39 or newer. The system supplies glibc, the
 dynamic loader, and standard C/C++ runtime libraries. Model weights are not
 included and require the explicit pinned download command. Docker and Compose
@@ -31,28 +41,32 @@ The project is connected to <https://github.com/soroush-zendedel/sura-server>.
 published for the README's Rust checkpoint link.
 
 The Yalda special release uses tag `v0.1.0-yalda.1`, GitHub title `yalda`, and
-prerelease status. For future releases, confirm all GitHub Actions checks pass
+prerelease status. The planned `v0.2.0` tag maps to the GitHub title
+`yalda-midnight`. Confirm all GitHub Actions checks pass
 on `main`, then push an annotated `v*` tag at a reviewed `main` commit. A
 `v1.0.0` tag creates a regular release. The workflow rejects tags outside
 `main` history and publishes only when the full checks, packaging and archive
 smoke tests pass.
 
-For example, a later regular version could be tagged with:
+For the planned next release, tag the reviewed `main` commit with:
 
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.1.3 -m "sura-server v0.1.3"
-git push origin v0.1.3
+git tag -a v0.2.0 -m "sura-server v0.2.0"
+git push origin v0.2.0
 ```
 
 Pushing a version tag starts public release publication after CI passes.
 
-The workflow builds with GCC on Ubuntu 24.04 with BLAS disabled. It resolves
-the executable's non-glibc shared dependencies into the archive, includes
-their package copyright notices, validates the archive checksum, starts the
-packaged launcher, and installs the package into an isolated home. The
-packaged installer then provisions the licensed default persona offline.
+The workflow builds a CPU-only GCC target and a separate OpenBLAS GCC target
+on Ubuntu 24.04. It bundles non-glibc runtime libraries into each archive and
+includes their package copyright notices. The OpenBLAS `.deb` uses the Ubuntu
+runtime dependency instead of bundling OpenBLAS. Both variants receive
+checksum, launcher and isolated installer smoke checks. The packaged installer
+provisions the licensed default persona offline. Clean Ubuntu 24.04 container
+checks also verify that APT installs the OpenBLAS `.deb` dependency and that
+the OpenBLAS archive runs with its bundled library.
 
 ## Source archive
 

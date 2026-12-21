@@ -682,15 +682,24 @@ On Ubuntu 24.04 x86_64, after building the matching Release executable:
 cmake --preset release-gcc
 cmake --build --preset release-gcc
 ctest --preset release-gcc --output-on-failure
-tools/package-linux-release.sh --version v0.1.2 \
+tools/package-linux-release.sh --version v0.2.0 \
   --build-dir build/release-gcc
+cmake --preset release-openblas
+cmake --build --preset release-openblas
+ctest --preset release-openblas --output-on-failure
+tools/package-linux-release.sh --version v0.2.0 --backend openblas \
+  --build-dir build/release-openblas
 ```
 
 The packager creates a versioned `.tar.gz` and `.deb`, each with a SHA-256
-sidecar under `build/dist/`. It bundles non-glibc runtime libraries and their package
-copyright notices, then verifies dependencies, launcher startup, installer
-behavior and offline default-persona provisioning. The archive targets Ubuntu
-24.04 x86_64 and glibc 2.39 or newer. The `.deb` is removed with
-`sudo apt remove sura-server`. Model weights are excluded. The GitHub
+sidecar under `build/dist/`. The OpenBLAS tar archive bundles its BLAS runtime;
+the OpenBLAS `.deb` depends on Ubuntu's `libopenblas0-pthread`. The packager
+bundles other non-glibc runtime libraries and their package copyright notices,
+then verifies dependencies, launcher startup, installer behavior and offline
+default-persona provisioning. The archive targets Ubuntu 24.04 x86_64 and
+glibc 2.39 or newer. Debian packages conflict so one variant owns
+`/usr/bin/sura-server`; remove with `sudo apt remove sura-server` or
+`sudo apt remove sura-server-openblas`, as installed. Model weights are
+excluded. The GitHub
 workflow invokes this tool for reviewed `v*` tags and publishes only after all
 required CI jobs pass. See the [first-release guide](../docs/first-release.md).

@@ -117,6 +117,14 @@ vendors for the generic BLAS device, not simultaneous runtime choices. The
 standalone `qwen-tts` CLI has additional vendor-checked aliases, but they are
 not server backend values. Execution mode selects the engine's codec/talker
 overlap (`overlap`) or synchronous codec execution (`serialized`).
+The published `v0.1.2` server binary was built without BLAS and reports CPU as
+its only available backend. Both execution modes remain available. See the
+[release capability audit](release-backend-capabilities.md) for the exact
+package inspection and build settings.
+The next planned `v0.2.0` release prepares a separate OpenBLAS build. Its
+archive bundles OpenBLAS; its Debian package depends on Ubuntu's
+`libopenblas0-pthread`. That launcher defaults to `blas`, and
+`SURA_BACKEND=cpu` or `--backend cpu` selects CPU kernels.
 
 ```sh
 curl -X POST http://127.0.0.1:1129/v1/cache/refresh \\

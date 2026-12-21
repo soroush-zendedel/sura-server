@@ -60,6 +60,8 @@ acceptance criteria remain authoritative in the [main README](../README.md).
   remaining acceptance work.
 - [Backend benchmarks](backend-benchmarks.md): measured results; commands are
   in [`../tools/README.md`](../tools/README.md).
+- [Released binary backend capability audit](release-backend-capabilities.md):
+  backend and execution modes present in the published Linux packages.
 - Backend plans: [oneMKL](onemkl-backend-plan.md), [BLIS](blis-backend-plan.md),
   and [MCP integration](mcp-integration-plan.md).
 - [Quick notes](quick-notes.md): short terminology explanations.

@@ -21,7 +21,12 @@ while (($#)); do
 done
 [[ -f "$install_dir/.sura-server-install" ]] || {
   if [[ -f "$install_dir/.sura-server-deb" ]]; then
-    echo "This installation came from a Debian package. Use: sudo apt remove sura-server" >&2
+    package_name="$(head -n 1 -- "$install_dir/.sura-server-deb" 2>/dev/null || true)"
+    case "$package_name" in
+      sura-server|sura-server-openblas) ;;
+      *) package_name=sura-server ;;
+    esac
+    echo "This installation came from a Debian package. Use: sudo apt remove $package_name" >&2
     exit 2
   fi
   echo "Refusing to remove an unrecognized installation: $install_dir" >&2

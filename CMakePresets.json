@@ -85,6 +85,14 @@
       "cacheVariables": {
         "SURA_COMPILER": "clang"
       }
+    },
+    {
+      "name": "release-openblas",
+      "inherits": "release-gcc",
+      "cacheVariables": {
+        "SURA_ENABLE_BLAS": true,
+        "GGML_BLAS_VENDOR": "OpenBLAS"
+      }
     }
   ],
   "buildPresets": [
@@ -131,6 +139,11 @@
     {
       "name": "release-clang",
       "configurePreset": "release-clang",
+      "jobs": 2
+    },
+    {
+      "name": "release-openblas",
+      "configurePreset": "release-openblas",
       "jobs": 2
     }
   ],
@@ -218,6 +231,16 @@
     {
       "name": "release-clang",
       "configurePreset": "release-clang",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "release-openblas",
+      "configurePreset": "release-openblas",
       "output": {
         "outputOnFailure": true
       },

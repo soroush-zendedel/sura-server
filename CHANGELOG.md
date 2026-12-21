@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Prepared CPU and OpenBLAS Linux archive and Debian package variants. The
+  OpenBLAS archive carries its runtime; its Debian package depends on Ubuntu's
+  `libopenblas0-pthread` package and selects BLAS by default.
+- Added the `v0.2.0` release title `yalda-midnight` to the tag workflow.
+
 ## v0.1.2
 
 - Added a Debian amd64 package to Linux releases, with offline bundled persona

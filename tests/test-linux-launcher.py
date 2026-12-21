@@ -79,6 +79,26 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.run_launcher("--help", env=clean).returncode, 0)
         self.assertFalse(self.saved.exists())
 
+    def test_openblas_bundle_defaults_to_blas_and_respects_overrides(self):
+        (self.package / ".sura-server-openblas").touch()
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["args"][-2:], ["--backend", "blas"])
+
+        result = self.run_launcher("--backend", "cpu")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["args"][-4:],
+                         ["--backend", "blas", "--backend", "cpu"])
+
+        self.saved.write_text('SURA_BACKEND="cpu"\n')
+        result = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--backend", json.loads(result.stdout)["args"])
+
+        result = self.run_launcher(env=dict(self.env, SURA_BACKEND="cpu"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--backend", json.loads(result.stdout)["args"])
+
     def test_explicit_pair_skips_model_directory(self):
         env = dict(self.env)
         del env["SURA_MODELS_DIR"]

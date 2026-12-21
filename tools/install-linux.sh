@@ -53,6 +53,9 @@ if $package_mode; then
   cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
   cp -- "$source_root/tools/uninstall-linux.sh" "$staging/tools/uninstall-linux.sh"
   cp -a -- "$source_root/lib/." "$staging/lib/"
+  if [[ -f "$source_root/.sura-server-openblas" ]]; then
+    cp -- "$source_root/.sura-server-openblas" "$staging/.sura-server-openblas"
+  fi
 else
   cp -- "$source_root/tools/linux-launcher.sh" "$staging/sura-server"
   cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
