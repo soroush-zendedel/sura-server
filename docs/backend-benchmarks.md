@@ -299,3 +299,34 @@ set emitted more audio and processed fewer turns per minute. RTF above one
 means generation took longer than playback duration. Three unseeded turns
 do not establish a speedup or rule out a regression. No backend matrix or
 same-model Python comparison was rerun for this structural change.
+
+## GCC and Clang overlap smoke comparison (2026-12-21)
+
+GCC 13.3.0 and Clang 20.1.2 used fresh matching Release builds of the
+native CLI with OpenMP disabled. Both linked the same OpenBLAS 0.3.26
+pthread library. The CLI logs confirmed explicit CPU or OpenBLAS selection
+and overlap in every run. On the i5-10500T, the process used physical CPUs
+0–5, three talker threads, three codec threads, stream width four, seed 41
+and one OpenBLAS thread. The two-sentence prompt was the opening of the
+earlier long text. The model pair and neutral WAV were the same as in the
+earlier matrix. Three fresh processes per combination ran serially.
+
+| Backend | Compiler | Engine RTF | First audio s | Wall s | Audio s | CPU % | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU | GCC | 1.244 | 1.781 | 14.622 | 10.560 | 498.1 | 2694.4 |
+| CPU | Clang | 1.240 | 1.793 | 14.810 | 10.720 | 496.2 | 2694.5 |
+| OpenBLAS | GCC | 1.806 | 2.210 | 19.368 | 9.920 | 522.7 | 2713.5 |
+| OpenBLAS | Clang | 1.790 | 2.195 | 19.783 | 10.240 | 529.2 | 2713.6 |
+
+Each value is the median of three runs. First audio and wall time include
+CLI startup. CPU usage sums process time across workers. Clang's median
+engine RTF was 0.3% lower on CPU and 0.9% lower on OpenBLAS. Its median wall
+time was longer on both backends and it generated more audio with the same
+seed. CPU overlap was markedly faster than OpenBLAS overlap for both
+compilers on this prompt. The different prompt length and matched OpenMP
+setting limit comparisons with the older matrix.
+
+The local logs, input and WAVs are under
+[the compiler benchmark output](../outputs/benchmarks/compiler-overlap.urCsQlON/).
+The existing [streaming benchmark procedure](../tools/README.md#run-one-c-streaming-benchmark)
+describes the driver and metric definitions.
