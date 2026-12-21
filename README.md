@@ -11,6 +11,7 @@ Sura-client integration, and broader end-to-end acceptance remain open.
 ## Start here
 
 - [Build and test without weights](CONTRIBUTING.md) or follow the [native setup](docs/build-and-packaging.md).
+- [Choose GCC or Clang for a native build](docs/build-and-packaging.md#choose-gcc-or-clang).
 - [Configure the service](docs/interface-reference.md) and [send a turn](docs/websocket-protocol.md).
 - [Find a component](src/README.md), [trace a request](docs/architecture/overview.md) or [run quality checks](docs/development/quality.md).
 - [Review design decisions](docs/decisions/README.md) and [maintenance verification](docs/code-quality-and-maintainability-plan.md).

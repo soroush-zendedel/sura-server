@@ -17,6 +17,9 @@ ctest --preset release
 build/release/sura-server --help
 ```
 
+Use the [GCC or Clang presets](docs/build-and-packaging.md#choose-gcc-or-clang)
+to build and test with a specific compiler.
+
 All six checks run without weights or downloads. The asset test uses the
 bundled licensed neutral WAV. Presets intentionally disable optional BLAS for
 a portable CPU baseline. The [standard build](docs/build-and-packaging.md)

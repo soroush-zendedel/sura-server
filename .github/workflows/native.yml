@@ -19,9 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [release, asan, ubsan, coverage]
+        preset: [release-gcc, release-clang, asan, ubsan, coverage]
         include:
-          - preset: release
+          - preset: release-gcc
             blas: "ON"
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +30,8 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libboost-system-dev libboost-json-dev libopenblas-dev
+      - if: matrix.preset == 'release-clang'
+        run: sudo apt-get install -y clang
       - run: cmake --preset ${{ matrix.preset }} -DSURA_ENABLE_BLAS=${{ matrix.blas || 'OFF' }}
       - run: cmake --build --preset ${{ matrix.preset }}
       - run: ctest --preset ${{ matrix.preset }}

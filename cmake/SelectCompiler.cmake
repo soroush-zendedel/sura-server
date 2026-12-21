@@ -1,0 +1,37 @@
+# Select both languages before project() enables them.
+set(SURA_COMPILER "" CACHE STRING "Native compiler family (gcc or clang)")
+set_property(CACHE SURA_COMPILER PROPERTY STRINGS "" gcc clang)
+
+if(SURA_COMPILER STREQUAL "gcc")
+    set(sura_compiler_commands gcc g++)
+    set(sura_compiler_id GNU)
+elseif(SURA_COMPILER STREQUAL "clang")
+    set(sura_compiler_commands clang clang++)
+    set(sura_compiler_id Clang)
+elseif(NOT SURA_COMPILER STREQUAL "")
+    message(FATAL_ERROR "SURA_COMPILER must be gcc or clang (or empty for CMake's default).")
+endif()
+
+if(sura_compiler_id)
+    list(GET sura_compiler_commands 0 sura_c_command)
+    list(GET sura_compiler_commands 1 sura_cxx_command)
+    foreach(language IN ITEMS C CXX)
+        if(language STREQUAL "C")
+            set(command_name "${sura_c_command}")
+            set(environment_name CC)
+        else()
+            set(command_name "${sura_cxx_command}")
+            set(environment_name CXX)
+        endif()
+        if(NOT DEFINED CMAKE_${language}_COMPILER AND NOT DEFINED ENV{${environment_name}})
+            find_program(sura_compiler_${language} NAMES "${command_name}")
+            if(NOT sura_compiler_${language})
+                message(FATAL_ERROR
+                    "SURA_COMPILER=${SURA_COMPILER} requires ${command_name}. "
+                    "Install it or set CMAKE_${language}_COMPILER to the desired executable.")
+            endif()
+            set(CMAKE_${language}_COMPILER "${sura_compiler_${language}}" CACHE FILEPATH
+                "Compiler selected by SURA_COMPILER")
+        endif()
+    endforeach()
+endif()

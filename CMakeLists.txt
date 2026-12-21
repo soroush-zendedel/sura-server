@@ -1,6 +1,16 @@
 # Build the CPU-native engine, server executable, and focused protocol checks.
 cmake_minimum_required(VERSION 3.20)
+include(cmake/SelectCompiler.cmake)
 project(sura_server LANGUAGES C CXX)
+
+if(sura_compiler_id AND
+   (NOT CMAKE_C_COMPILER_ID STREQUAL sura_compiler_id OR
+    NOT CMAKE_CXX_COMPILER_ID STREQUAL sura_compiler_id))
+    message(FATAL_ERROR
+        "SURA_COMPILER=${SURA_COMPILER} expects ${sura_compiler_id} for both languages, "
+        "but CMake selected ${CMAKE_C_COMPILER_ID} and ${CMAKE_CXX_COMPILER_ID}. "
+        "Use a fresh build directory and matching C and C++ compilers.")
+endif()
 
 include(CTest)
 

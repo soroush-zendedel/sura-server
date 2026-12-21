@@ -524,6 +524,13 @@ TURN service, or public-network hardening.
 
 ## Developer builds
 
+Set the CMake cache option `SURA_COMPILER` to `gcc` or `clang` for
+native builds. An empty value leaves compiler selection to CMake as before.
+Specify this option on the first configure in a build directory. An explicit
+CMake compiler or `CC` and `CXX` pair must match the requested family.
+The `release-gcc` and `release-clang` presets set this option and use
+separate build directories. See [compiler selection](build-and-packaging.md#choose-gcc-or-clang).
+
 The [contributor guide](../CONTRIBUTING.md) covers Ninja presets, which use
 `SURA_ENABLE_BLAS=OFF` for model-free CI. Standard CMake builds retain their
 existing BLAS default. The optional CMake cache entry `SURA_DIAGNOSTIC`

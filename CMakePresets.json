@@ -71,6 +71,20 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "SURA_DIAGNOSTIC": "profile"
       }
+    },
+    {
+      "name": "release-gcc",
+      "inherits": "release",
+      "cacheVariables": {
+        "SURA_COMPILER": "gcc"
+      }
+    },
+    {
+      "name": "release-clang",
+      "inherits": "release",
+      "cacheVariables": {
+        "SURA_COMPILER": "clang"
+      }
     }
   ],
   "buildPresets": [
@@ -107,6 +121,16 @@
     {
       "name": "profile",
       "configurePreset": "profile",
+      "jobs": 2
+    },
+    {
+      "name": "release-gcc",
+      "configurePreset": "release-gcc",
+      "jobs": 2
+    },
+    {
+      "name": "release-clang",
+      "configurePreset": "release-clang",
       "jobs": 2
     }
   ],
@@ -174,6 +198,26 @@
     {
       "name": "profile",
       "configurePreset": "profile",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "release-gcc",
+      "configurePreset": "release-gcc",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "release-clang",
+      "configurePreset": "release-clang",
       "output": {
         "outputOnFailure": true
       },

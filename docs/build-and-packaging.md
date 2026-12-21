@@ -144,6 +144,49 @@ The build should fail clearly if compiler/CMake prerequisites, pinned ggml
 sources, or supported CPU features are missing. It should not download model
 weights as a build side effect.
 
+### Choose GCC or Clang
+
+The native Release presets each configure a separate build directory.
+With Ninja and the build dependencies installed, install GCC and G++ for
+the GCC preset or Clang and Clang++ for the Clang preset.
+
+```bash
+cmake --preset release-gcc
+cmake --build --preset release-gcc --target sura-server
+
+cmake --preset release-clang
+cmake --build --preset release-clang --target sura-server
+```
+
+The executables are `build/release-gcc/sura-server` and
+`build/release-clang/sura-server`. Both accept the same server options.
+These presets disable optional BLAS by default. To enable OpenBLAS with
+the Clang preset, for example, add `-DSURA_ENABLE_BLAS=ON
+-DGGML_BLAS_VENDOR=OpenBLAS` to the configure command.
+
+For a custom build, use `-DSURA_COMPILER=gcc` or
+`-DSURA_COMPILER=clang` in a fresh CMake build directory. The choice
+applies to the C and C++ sources of both the service and its vendored
+engine. For a versioned installation, give CMake the matching pair
+explicitly, as in this CPU build with Clang 20.
+
+```bash
+cmake -S . -B build-clang20 -DCMAKE_BUILD_TYPE=Release \
+  -DSURA_COMPILER=clang -DCMAKE_C_COMPILER=clang-20 \
+  -DCMAKE_CXX_COMPILER=clang++-20 -DSURA_ENABLE_BLAS=OFF
+cmake --build build-clang20 --target sura-server --parallel
+```
+
+For a comparison using the benchmark's threading settings, add
+`-DGGML_OPENMP=OFF` for both compilers. Compiler selection happens at
+build time. Start the resulting executable normally.
+
+Local verification on Ubuntu 24.04 built both Release presets and passed
+all six model-free tests with GCC 13.3 and Clang 20.1.2. Run
+`ctest --preset release-gcc` or `ctest --preset release-clang` after
+building the full preset. The configure step also rejected an unknown
+compiler selector and a Clang request in a build directory configured for GCC.
+
 ## Docker multi-stage build
 
 The Dockerfile should have two stages:
