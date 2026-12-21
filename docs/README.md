@@ -11,6 +11,7 @@ acceptance criteria remain authoritative in the [main README](../README.md).
 - [Code quality, API docs and debugging](development/quality.md)
 - [Architecture decisions](decisions/README.md) and [dependency inventory](development/dependencies.md)
 - [Maintenance plan and local verification](code-quality-and-maintainability-plan.md)
+- [Rust server experiment](rust-server-experiment.md) — proposed scope, implementation steps and acceptance checks
 - [Security and reporting](../SECURITY.md), [community expectations](../CODE_OF_CONDUCT.md) and [changes](../CHANGELOG.md)
 
 ## Use and operate the project

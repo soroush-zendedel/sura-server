@@ -15,6 +15,7 @@ Sura-client integration, and broader end-to-end acceptance remain open.
 - [Configure the service](docs/interface-reference.md) and [send a turn](docs/websocket-protocol.md).
 - [Find a component](src/README.md), [trace a request](docs/architecture/overview.md) or [run quality checks](docs/development/quality.md).
 - [Review design decisions](docs/decisions/README.md) and [maintenance verification](docs/code-quality-and-maintainability-plan.md).
+- [Rust server experiment](docs/rust-server-experiment.md) covers the proposed prototype and comparison with C++.
 - Read the [security boundaries](SECURITY.md) before connecting other services.
 - Check the [dependency inventory](docs/development/dependencies.md) and [changelog](CHANGELOG.md).
 
