@@ -56,7 +56,7 @@ Example `/v1/info` response:
   "endpoints":{"discovery":{"method":"GET","path":"/"},"info":{"method":"GET","path":"/v1/info"},"catalog":{"method":"GET","path":"/v1/catalog"},"models":{"method":"GET","path":"/v1/models"},"liveness":{"method":"GET","path":"/health/live"},"readiness":{"method":"GET","path":"/health/ready"},"cache_status":{"method":"GET","path":"/v1/cache/status"},"cache_refresh":{"method":"POST","path":"/v1/cache/refresh"},"debug_stream":{"transport":"websocket","path":"/v1/debug","subprotocol":"sura.debug.v1"},"synthesis":{"transport":"websocket","path":"/v1/tts","subprotocol":"sura.tts.v1"}},
   "audio":{"sample_rate":24000,"channels":1,"encoding":"s16le","framing":"SURA","framing_version":1},
   "limits":{"max_control_message_bytes":65536,"max_turn_id_bytes":128,"max_text_chunk_bytes":16384,"max_pending_text_bytes":65536,"max_turn_text_bytes":1048576,"max_turns_per_connection":1024,"max_queued_audio_bytes_per_connection":1048576,"max_dialogue_segment_audio_bytes":1048576,"websocket_idle_timeout_seconds":300},
-  "turn_options":{"controls":["start","text","profile","silence","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id","delivery_mode"],"profile_fields":["turn_id","persona_id","emotion_id"],"silence_fields":["turn_id","duration_ms"],"delivery_modes":["dialogue","realtime"],"default_delivery_mode":"dialogue","max_silence_duration_ms":60000,"max_pending_ordered_control_bytes":65536,"response_events":["profile_changed","silence_inserted","segment_ready"],"segment_ready_fields":["segment_index","first_audio_sequence","next_audio_sequence","persona_id","emotion_id","text"],"missing_profile_fallback":"default_persona_neutral"},
+  "turn_options":{"controls":["start","text","profile","silence","end","cancel"],"start_fields":["turn_id","persona_id","emotion_id","delivery_mode","seed"],"default_seed":-1,"profile_fields":["turn_id","persona_id","emotion_id"],"silence_fields":["turn_id","duration_ms"],"delivery_modes":["dialogue","realtime"],"default_delivery_mode":"dialogue","max_silence_duration_ms":60000,"max_pending_ordered_control_bytes":65536,"response_events":["profile_changed","silence_inserted","segment_ready"],"segment_ready_fields":["segment_index","first_audio_sequence","next_audio_sequence","persona_id","emotion_id","text"],"missing_profile_fallback":"default_persona_neutral"},
   "capabilities":{"streaming_audio":true,"persona_selection":true,"emotion_profile_selection":true,"mid_turn_profile_switching":true,"cooperative_cancellation":true,"native_operation_interruptible":false,"cache_refresh":true,"live_debug_stream":true},
   "runtime":{"backend":"cpu","engine_version":"…","talker_threads":{"mode":"automatic"},"codec_threads":{"mode":"automatic"},"stream_frames":"engine_default"},
   "asset_paths":{"models_search_directory":"/app/models","talker_model_directory":"/app/models","codec_model_directory":"/app/models","personas_directory":"/app/personas","talker_model":"/app/models/talker.gguf","codec_model":"/app/models/codec.gguf"},
@@ -176,7 +176,9 @@ If the model or configured WAV could not be loaded, it instead sends:
 {"type":"not_ready","code":"model_unavailable","message":"configured model or reference audio is unavailable or invalid","protocol_version":1}
 ```
 
-Accepted turns receive `{"type":"turn_accepted","turn_id":"…"}`. Normal
+For example, the seeded start below receives
+`{"type":"turn_accepted","turn_id":"turn-1","delivery_mode":"dialogue","seed":41}`.
+Normal
 completion receives `turn_complete`; a successfully fenced cancellation
 receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 `turn_id` when the request names one. The supported current codes are
@@ -188,7 +190,7 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 ## Client controls
 
 ```json
-{"type":"start","turn_id":"turn-1","persona_id":"default","emotion_id":"neutral"}
+{"type":"start","turn_id":"turn-1","persona_id":"default","emotion_id":"neutral","seed":41}
 {"type":"text","turn_id":"turn-1","text":"Hello there."}
 {"type":"profile","turn_id":"turn-1","persona_id":"sura","emotion_id":"excited"}
 {"type":"silence","turn_id":"turn-1","duration_ms":1000}
@@ -196,6 +198,14 @@ receives `cancelled`. Errors have `type`, stable `code`, and `message`, plus
 {"type":"cancel","turn_id":"turn-1"}
 ```
 
+- Omit `start.seed` to inherit `turn_options.default_seed` from `GET /v1/info`.
+  Supply a JSON integer from `0` through `9223372036854775807` to restart
+  sampling with that seed for every segment of this turn, even after a
+  profile change. JavaScript clients using `Number` should stay at or below
+  `9007199254740991` for exact representation. Use `-1` for fresh randomness
+  per segment. In that case `turn_accepted.seed` reports `-1`. Strings,
+  null, booleans, floating-point values and out-of-range integers return
+  `invalid_message` before admission.
 - `start.delivery_mode` is optional and accepts `dialogue` or `realtime`;
   omission selects `dialogue`. The successful `turn_accepted` response reports
   the effective mode. `realtime` sends audio frames as native inference
@@ -511,3 +521,13 @@ The earlier missing-assets check also passed: the protocol upgrade succeeded, th
 `not_ready/model_unavailable`, malformed JSON returned `invalid_message`, and
 `start` returned `not_ready`. These are local acceptance observations, not a
 performance benchmark or production acceptance result.
+
+## Seed verification
+
+`ctest --preset release` passed all six checks, including invalid
+`SURA_SEED` startup values and discovery of the configured default.
+With `SURA_SEED=41` in `.env`, the release CPU build in overlap mode
+passed `python3 tools/websocket-acceptance.py --port PORT --only-seed`
+using the bundled neutral voice. Replace `PORT` with the listening port.
+The three seed-41 turns produced identical PCM for “Hello there.” and
+seed 42 produced different PCM. This result applies to that build and host.

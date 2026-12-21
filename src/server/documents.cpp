@@ -65,7 +65,8 @@ json::object info_document(const SharedServer & server) {
                         {"websocket_idle_timeout_seconds", server.websocket_idle_timeout_seconds}};
     json::object turn_options{
         {"controls", json::array{"start", "text", "profile", "silence", "end", "cancel"}},
-        {"start_fields", json::array{"turn_id", "persona_id", "emotion_id", "delivery_mode"}},
+        {"start_fields", json::array{"turn_id", "persona_id", "emotion_id", "delivery_mode", "seed"}},
+        {"default_seed", server.default_seed},
         {"profile_fields", json::array{"turn_id", "persona_id", "emotion_id"}},
         {"silence_fields", json::array{"turn_id", "duration_ms"}},
         {"max_silence_duration_ms", kMaxSilenceDurationMs},

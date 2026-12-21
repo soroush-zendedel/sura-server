@@ -290,6 +290,16 @@ prefill may make that check take more than a minute. It does not saturate the
 output queue; see the [protocol guide](../docs/websocket-protocol.md) for the
 scope and recorded result.
 
+To check synthesis seeds, start a ready server with `SURA_SEED=41` and run
+
+```sh
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 --only-seed
+```
+
+The check rejects malformed values, tests the range boundaries and compares
+four realtime turns on one connection. It expects byte-identical PCM for
+inherited and explicit seed 41, and a different take for seed 42.
+
 Run only the two-client admission check or the disconnect-during-inference
 recovery check with:
 

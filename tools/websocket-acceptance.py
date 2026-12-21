@@ -520,6 +520,48 @@ def realtime_check(host, port, pid):
     print(json.dumps(report, indent=2))
 
 
+def seed_check(host, port):
+    """Run against a ready server configured with SURA_SEED=41."""
+    with connect(host, port) as s:
+        for value in (None, True, "41", 1.5, -2, 2**63):
+            send_json(s, {"type": "start", "turn_id": "seed-0", "seed": value})
+            reply = event(s)
+            if reply.get("code") != "invalid_message":
+                raise RuntimeError(f"unexpected reply for seed {value!r}: {reply}")
+
+        samples = []
+        for index, value in enumerate((None, 42, 41, None, -1, 0, 2**63 - 1)):
+            tid = f"seed-{index}"
+            start = {"type": "start", "turn_id": tid, "delivery_mode": "realtime"}
+            if value is not None:
+                start["seed"] = value
+            send_json(s, start)
+            reply = event(s)
+            expected = 41 if value is None else value
+            if reply.get("type") != "turn_accepted" or reply.get("seed") != expected:
+                raise RuntimeError(f"expected seed {expected}, received {reply}")
+            if index >= 4:
+                send_json(s, {"type": "cancel", "turn_id": tid})
+                if event(s).get("type") != "cancelled":
+                    raise RuntimeError(f"failed to cancel {tid}")
+                continue
+            send_json(s, {"type": "text", "turn_id": tid, "text": "Hello there."})
+            send_json(s, {"type": "end", "turn_id": tid})
+            pcm = bytearray()
+            while True:
+                frame = event(s)
+                if isinstance(frame, bytes):
+                    pcm.extend(frame[11 + len(tid):])
+                elif frame.get("type") == "turn_complete" and pcm:
+                    break
+                else:
+                    raise RuntimeError(f"unexpected event for {tid}: {frame}")
+            samples.append(pcm)
+        if not (samples[0] == samples[2] == samples[3] and samples[0] != samples[1]):
+            raise RuntimeError("expected identical PCM for seed 41 and different PCM for 42")
+        print("Seed validation, overrides, and PCM comparison passed")
+
+
 def main():
     global HOST, PORT
     parser = argparse.ArgumentParser(description=__doc__)
@@ -528,6 +570,7 @@ def main():
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--only-cancel-after-audio", action="store_true")
     checks.add_argument("--only-realtime", action="store_true", help="measure three sequential realtime turns")
+    checks.add_argument("--only-seed", action="store_true", help="compare PCM with SURA_SEED=41")
     checks.add_argument("--only-concurrency", action="store_true")
     checks.add_argument("--only-disconnect-during-inference", action="store_true")
     checks.add_argument("--only-output-backpressure", action="store_true")
@@ -537,7 +580,9 @@ def main():
     parser.add_argument("--log-file", help="server stderr log file to detect queue overflow promptly")
     args = parser.parse_args()
     HOST, PORT = args.host, args.port
-    if args.only_realtime:
+    if args.only_seed:
+        seed_check(HOST, PORT)
+    elif args.only_realtime:
         realtime_check(HOST, PORT, args.pid)
     elif args.only_cancel_after_audio:
         cancellation_after_audio(HOST, PORT)

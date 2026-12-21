@@ -39,6 +39,15 @@ void Session::handle_json(const std::string & body) {
             enqueue_json(error_event("busy", "this connection already has an active turn", id));
             return;
         }
+        auto seed = server_->default_seed;
+        if (const auto *requested = object.if_contains("seed")) {
+            if (!requested->is_int64() || requested->as_int64() < -1) {
+                enqueue_json(error_event("invalid_message",
+                                         "seed must be -1 or a nonnegative signed 64-bit integer", id));
+                return;
+            }
+            seed = requested->as_int64();
+        }
         auto delivery_mode = TurnWork::DeliveryMode::dialogue;
         if (const auto mode = object.find("delivery_mode"); mode != object.end()) {
             if (!mode->value().is_string()) {
@@ -119,10 +128,12 @@ void Session::handle_json(const std::string & body) {
         current_ = std::make_shared<TurnWork>(id);
         current_->voice = std::move(selected_profile);
         current_->delivery_mode = delivery_mode;
+        current_->seed = seed;
         debug_begin_turn(*server_, id, persona_id, profile_id, current_->voice->persona_id,
                          current_->voice->profile_id);
         enqueue_json(json::object{
             {"type", "turn_accepted"},
+            {"seed", seed},
             {"turn_id", id},
             {"delivery_mode", delivery_mode == TurnWork::DeliveryMode::dialogue ? "dialogue" : "realtime"}});
         launch_worker(current_);

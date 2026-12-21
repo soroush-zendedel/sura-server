@@ -31,11 +31,23 @@ with tempfile.TemporaryDirectory() as work:
         if result.returncode != 2 or message not in result.stderr:
             raise RuntimeError(result)
 
+    for invalid_seed in ("-2", "1.5", "41x", "9223372036854775808"):
+        result = subprocess.run(
+            [binary, "--models-dir", "missing"],
+            env={**env, "SURA_SEED": invalid_seed},
+            cwd=work,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if result.returncode != 2 or "SURA_SEED" not in result.stderr:
+            raise RuntimeError(result)
+
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = str(probe.getsockname()[1])
     Path(work, ".env").write_text(
-        "SURA_THREADS=1\nSURA_STREAM_FRAMES=2\nSURA_CODEC_THREADS=1\n",
+        "SURA_THREADS=1\nSURA_STREAM_FRAMES=2\nSURA_CODEC_THREADS=1\nSURA_SEED=41\n",
         encoding="utf-8",
     )
     env.update(SURA_THREADS="2", SURA_CODEC_THREADS="2", SURA_API_KEY="test-only-secret")
@@ -61,6 +73,9 @@ with tempfile.TemporaryDirectory() as work:
                 time.sleep(0.05)
         else:
             raise RuntimeError("server did not start")
+        options = info["turn_options"]
+        if options["default_seed"] != 41 or "seed" not in options["start_fields"]:
+            raise RuntimeError(options)
         if info["status"]["state"] != "not_ready":
             raise RuntimeError(info)
 

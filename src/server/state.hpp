@@ -49,6 +49,7 @@ struct SharedServer {
     int talker_threads = 0;
     int codec_threads = 0;
     int stream_frames = 0;
+    std::int64_t default_seed = -1;
     std::size_t max_queued_audio_bytes = kDefaultMaxQueuedAudioBytes;
     unsigned websocket_idle_timeout_seconds = 300;
     std::string api_key;

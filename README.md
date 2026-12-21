@@ -376,8 +376,7 @@ turn ordering, or cancellation behavior.
 
 Use the versioned, language-neutral WebSocket v1 protocol documented in
 [`docs/websocket-protocol.md`](docs/websocket-protocol.md). A single connection
-carries JSON control messages and turn-associated binary audio. Example
-request messages:
+carries JSON control messages and turn-associated binary audio.
 
 The current local executable binds to `127.0.0.1:1129` by default and serves
 the protocol at `/v1/tts`. Its complete CLI settings and the wire contract are
@@ -385,11 +384,24 @@ listed in [`docs/interface-reference.md`](docs/interface-reference.md) and
 [`docs/websocket-protocol.md`](docs/websocket-protocol.md).
 
 ```json
-{"type":"start","turn_id":"t-123","persona_id":"default","emotion_id":"neutral"}
+{"type":"start","turn_id":"t-123","persona_id":"default","emotion_id":"neutral","seed":41}
 {"type":"text","turn_id":"t-123","text":"Hello"}
 {"type":"end","turn_id":"t-123"}
 {"type":"cancel","turn_id":"t-123"}
 ```
+
+The **synthesis seed** controls the random choices the model makes while
+speaking. To replay a delivery or compare builds, send a fixed integer such
+as `41` in `start`. Try another number for a different take. Keep the text,
+segment boundaries, model, voice and inference settings the same when
+checking repeatability. Different compilers, backends or hardware can still
+produce different audio.
+
+Set `SURA_SEED=41` in `.env` and restart the server to use that seed whenever
+a client omits `seed`. The default `SURA_SEED=-1` lets the engine choose a
+fresh seed per segment. A WebSocket `start.seed` overrides the default for
+one turn, including `-1` to request random delivery. Each segment starts
+with the selected setting. Check `turn_accepted.seed` for the value in use.
 
 The current protocol defines ready/accepted and terminal events, PCM format,
 binary frame metadata, ordering, size limits, duplicate/unknown turn handling,

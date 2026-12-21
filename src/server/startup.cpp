@@ -21,6 +21,7 @@ std::shared_ptr<SharedServer> initialize_server(const ServerConfig & config) {
     server->talker_threads = config.cpu_threads;
     server->codec_threads = config.codec_threads;
     server->stream_frames = config.stream_frames;
+    server->default_seed = config.default_seed;
     server->cache_dir = config.cache_dir;
     server->reference_wav_override = config.reference_wav;
     server->models_search_directory = absolute_config_path(config.models_dir);

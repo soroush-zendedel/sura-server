@@ -30,6 +30,7 @@ SURA_EXECUTION_MODE=overlap
 SURA_THREADS=3
 SURA_CODEC_THREADS=3
 SURA_STREAM_FRAMES=4
+SURA_SEED=-1
 ```
 
 Copy [`.env.example`](../.env.example) to `.env` and adjust it for the host.
@@ -60,6 +61,7 @@ example file is useful when you want to pin thread counts and stream width.
 | `SURA_EXECUTION_MODE` | `overlap`, `serialized` | `overlap` | Selects overlapping or serialized talker/codec execution during initialization. |
 | `SURA_REFERENCE_CONDITIONING` | `speaker-only`, `icl` | `speaker-only` | Reference audio conditioning policy. |
 | `SURA_THREADS`, `SURA_CODEC_THREADS` | Nonnegative integer | `0` (automatic) | Talker and codec CPU worker overrides. |
+| `SURA_SEED` | `-1` or `0..9223372036854775807` | `-1` | Default synthesis seed. Invalid nonempty values prevent startup. |
 | `SURA_STREAM_FRAMES` | `1`, `2`, `4`, `8` | engine default | Streaming codec chunk width cap. |
 | `SURA_MAX_AUDIO_QUEUE_BYTES` | `65536..67108864` | `1048576` | Per-connection queued audio bound. |
 | `SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS` | `0..86400` | `300` | WebSocket idle timeout; zero disables it. |
@@ -186,6 +188,14 @@ command line is:
 | `--max-audio-queue-bytes N` | No | `1048576` | Maximum queued binary audio bytes per connection, including SURA frame headers; allowed range `65536..67108864`. |
 | `--websocket-idle-timeout-seconds N` | No | `300` | WebSocket idle timeout; `0` disables it, maximum `86400`. |
 | `--help` | No | — | Print command-line help. |
+
+Set `SURA_SEED` in the environment or `.env` before startup.
+`GET /v1/info` reports `turn_options.default_seed`. A WebSocket
+`start` with `"seed":41` overrides it for that turn. Each text segment
+starts with the same fixed seed, or a fresh random seed when set to `-1`.
+`turn_accepted.seed` echoes the setting. In random mode the chosen random
+numbers are private to the engine. See the [WebSocket controls](websocket-protocol.md#client-controls)
+for validation and examples.
 
 Each WebSocket `start` may include `delivery_mode: "dialogue"` or
 `delivery_mode: "realtime"`; omission selects `dialogue`. The successful

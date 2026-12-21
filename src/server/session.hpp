@@ -32,6 +32,7 @@ struct TurnWork {
     };
     explicit TurnWork(std::string value) : id(std::move(value)) {}
     std::string id;
+    std::int64_t seed = -1;
     DeliveryMode delivery_mode = DeliveryMode::dialogue;
     std::shared_ptr<const VoiceProfile> voice;
     std::mutex mutex;

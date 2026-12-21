@@ -233,7 +233,7 @@ int NativeRuntime::synthesize_stream(const std::string & text, const VoiceCondit
                                      const std::string & reference_transcript,
                                      const std::atomic<bool> & cancel_requested,
                                      const std::function<bool(const float *, int)> & on_audio,
-                                     std::string & error) {
+                                     std::string & error, std::int64_t seed) {
     if (context_ == nullptr) {
         error = "native runtime is not initialized";
         return QT_STATUS_INVALID_PARAMS;
@@ -246,6 +246,7 @@ int NativeRuntime::synthesize_stream(const std::string & text, const VoiceCondit
     qt_tts_params params;
     qt_tts_default_params(&params);
     params.text = text.c_str();
+    params.seed = seed;
     params.ref_spk_emb = conditioning.speaker_embedding.data();
     params.ref_spk_dim = static_cast<int>(conditioning.speaker_embedding.size());
     // Speaker-only mode deliberately avoids adding profile transcript words

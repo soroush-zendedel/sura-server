@@ -92,6 +92,7 @@ class NativeRuntime {
                                     VoiceConditioning & conditioning, std::string & error);
 
     /// Run one segment synchronously on the inference worker.
+    /// A seed of -1 requests fresh randomness for this segment.
     /// Keep all arguments alive until return. The callback borrows 24 kHz mono float PCM only for the
     /// duration of each invocation. Copy or encode before posting data to another thread. Returning false
     /// requests a stop. A cancellation request alone does not fence queued or in-flight socket writes.
@@ -99,7 +100,8 @@ class NativeRuntime {
     int synthesize_stream(const std::string & text, const VoiceConditioning & conditioning,
                           const std::string & reference_transcript,
                           const std::atomic<bool> & cancel_requested,
-                          const std::function<bool(const float *, int)> & on_audio, std::string & error);
+                          const std::function<bool(const float *, int)> & on_audio, std::string & error,
+                          std::int64_t seed = -1);
 
   private:
     qt_context *context_ = nullptr;

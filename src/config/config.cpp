@@ -1,4 +1,5 @@
 #include "config/config.hpp"
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -137,6 +138,7 @@ void load_environment_file(const std::string & path) {
                                                  "SURA_THREADS",
                                                  "SURA_CODEC_THREADS",
                                                  "SURA_STREAM_FRAMES",
+                                                 "SURA_SEED",
                                                  "SURA_MAX_AUDIO_QUEUE_BYTES",
                                                  "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS",
                                                  "SURA_API_KEY",
@@ -255,6 +257,12 @@ ServerConfig parse_args(int argc, char **argv) {
     config.codec_threads = static_cast<int>(
         apply_unsigned("SURA_CODEC_THREADS", "SURA_CODEC_THREADS",
                        static_cast<unsigned>(std::numeric_limits<int>::max()), config.codec_threads));
+    if (const char *raw = std::getenv("SURA_SEED"); raw && *raw) {
+        const auto *end = raw + std::char_traits<char>::length(raw);
+        const auto result = std::from_chars(raw, end, config.default_seed);
+        if (result.ec != std::errc{} || result.ptr != end || config.default_seed < -1)
+            throw std::runtime_error("SURA_SEED must be -1 or a nonnegative signed 64-bit integer");
+    }
     config.stream_frames =
         static_cast<int>(apply_unsigned("SURA_STREAM_FRAMES", "SURA_STREAM_FRAMES", 8, config.stream_frames));
     const char *stream_frames_env = std::getenv("SURA_STREAM_FRAMES");

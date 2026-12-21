@@ -138,16 +138,15 @@ a second turn with a fresh ID. Keep playback and saving in the client.
 
 Use two distinct checks to separate adapter correctness from live behavior.
 
-**Fixed-seed audio check.** The current C++ server inherits seed -1 from
-the engine, which selects a random seed. Prepare test-only C++ and Rust
-adapter calls with seed 41, identical input samples, text, conditioning,
+**Fixed-seed audio check.** Send `"seed":41` in the C++ WebSocket
+`start` and verify `turn_accepted.seed`. Pass the same seed to the proposed
+Rust adapter. Use identical input samples, text, conditioning,
 chunk width and engine defaults. Repeat within each language first. Compare
 sample counts, frame sequences and decoded PCM hashes across languages.
 On mismatch, locate the first divergent sample and compare pre-encoding
 float output, clipping and callback boundaries. Save paired WAVs with
 anonymous labels for listening. Record observed repeatability and explain
-divergences before making a quality claim. Keep seed injection local to the
-test harness.
+divergences before making a quality claim.
 
 **Live server check.** On the same idle host, use one logical CPU per
 available physical core. On the original six-core machine use CPUs 0–5
