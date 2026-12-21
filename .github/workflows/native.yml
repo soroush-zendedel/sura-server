@@ -62,6 +62,8 @@ jobs:
           docker run --network none --rm -i hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e < Dockerfile
           python3 tools/check-doc-links.py
           python3 tests/test-benchmark-bundle.py
+          python3 tests/test-linux-launcher.py
+          python3 tests/test-linux-install.py
           pymarkdown -d MD013 scan CONTRIBUTING.md SECURITY.md docs/architecture docs/development docs/decisions
 
   source-preview:
@@ -85,4 +87,6 @@ jobs:
           cmake --build --preset release
           ctest --preset release --output-on-failure
           python3 tests/test-benchmark-bundle.py
+          python3 tests/test-linux-launcher.py
+          python3 tests/test-linux-install.py
           build/release/sura-server --help

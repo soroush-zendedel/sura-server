@@ -815,3 +815,19 @@ data and generated audio together. Source links target tracked summaries.
 Full archives can be exported locally, but no downloads have been published.
 The [benchmark overview](docs/backend-benchmarks.md) remains authoritative
 for recorded measurements.
+
+
+The [Linux launcher](docs/linux-launcher.md) checks `~/models` and
+`~/personas` by default, asks only for missing required paths, and saves
+per-user setup. `SURA_MODELS_DIR`, `SURA_PERSONAS_DIR` and `SURA_SEED`
+or launcher flags override the saved values. The native binary package
+remains under development.
+
+
+For a native source-build user installation, run `./tools/install-linux.sh`.
+It installs the `sura-server` command under `~/.local/bin` and supplies the
+default persona offline under `~/personas`. Missing TTS weights can be
+downloaded explicitly with `sura-server --download-models` or through the
+startup offer. `--clear-cache`, `--reset-config` and `--fresh-start` manage
+local state while preserving model weights and recordings.
+See the [Linux installation and setup guide](docs/linux-launcher.md).

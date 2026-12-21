@@ -73,3 +73,5 @@ checks.
   engine experiments and their acceptance boundaries.
 
 - [First native source release](first-release.md) records scope, packaging and merge readiness.
+
+- [Linux first-run configuration](linux-launcher.md) covers short asset paths, overrides and saved setup.

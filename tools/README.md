@@ -633,3 +633,36 @@ This exports a committed C++ revision and verifies its licenses and contents.
 It does not include pending edits and does not upload anything. See the
 [first-release procedure](../docs/first-release.md) for extracted-build checks
 and publication boundaries.
+
+
+## Linux first-run launcher
+
+After building the ordinary Release executable, run
+
+```sh
+./tools/linux-launcher.sh --models-dir "$HOME/models"   --personas-dir "$HOME/personas" --seed 42
+python3 tests/test-linux-launcher.py
+```
+
+The launcher also works in its staged binary-package layout. See
+[Linux configuration](../docs/linux-launcher.md) for default directories,
+environment precedence and unattended operation. Full binary release
+packaging remains unfinished.
+
+
+## Install a Linux user command
+
+```sh
+./tools/install-linux.sh --build-dir build/release
+sura-server --download-models
+sura-server --clear-cache
+sura-server --reset-config
+sura-server --fresh-start --setup-only
+python3 tests/test-linux-install.py
+```
+
+The download command is explicit and can transfer about 843 MiB. Installation
+itself is offline and installs the bundled default persona without replacing
+existing recordings. Runtime libraries other than project ggml libraries
+remain system dependencies. See the [full Linux guide](../docs/linux-launcher.md)
+for PATH handling, overrides and maintenance limits.

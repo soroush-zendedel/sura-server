@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added Linux per-user installation, offline default persona provisioning,
+  short model/persona paths, first-run setup, explicit pinned model download,
+  configurable seed, and cache/configuration maintenance flags.
+
 - Added configurable synthesis seeds through `SURA_SEED` and WebSocket starts.
 - Added GCC/Clang build presets and recorded controlled compiler comparisons.
 - Organized historical benchmark metadata and local portable audio bundles.

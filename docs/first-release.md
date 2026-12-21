@@ -10,7 +10,7 @@ date has been assigned.
 The candidate includes the native server, pinned CPU engine, source licenses,
 bundled neutral voice with its separate terms, model-free tests, developer
 tools and benchmark metadata. Models must be provisioned explicitly.
-Docker and Compose remain placeholders. A container image, binary installer,
+Docker and Compose remain placeholders. A container image, prebuilt Linux distribution,
 public hosted service and full Sura-client integration are outside this
 candidate's implemented scope. Rust is preserved on its experiment branch.
 
@@ -86,3 +86,16 @@ execution remains unverified because no GitHub remote is configured.
 Docker/Compose remain placeholders. No release version or tag was chosen.
 The native source preview is the candidate for merge review. This record
 does not claim completion of the planned Docker product or a public release.
+
+The current source tree additionally provides a tested per-user installer
+for an already-built native executable, first-run setup, offline default
+persona provisioning, explicit model download and cache/configuration reset.
+See the [Linux guide](linux-launcher.md). This is separate from the pending
+portable binary archive and hosted binary-release workflow.
+
+The user installer was also exercised locally using the existing Release
+build. The installed command resolved through `~/.local/bin`, ggml resolved
+from the installation's own library directory, and a real model-backed startup
+reported readiness and seed 42. The default persona was installed locally
+without network transfers. Model-download prompt tests use fixtures to avoid
+duplicating the large weights. Existing real weights passed pinned checksums.

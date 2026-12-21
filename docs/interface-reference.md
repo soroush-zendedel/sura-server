@@ -562,3 +562,41 @@ the selected committed C++ source revision, validates its contents and writes
 a checksum. `--verify-only --output FILE.tar.gz` validates an existing archive.
 It never includes uncommitted edits or publishes a release. See the
 [first-release procedure](first-release.md).
+
+
+## Linux launcher setup
+
+`tools/linux-launcher.sh` uses `~/models` and `~/personas` as asset defaults.
+After a source Release build it runs `build/release/sura-server`. In a future
+binary package it is installed as `sura-server` beside `bin/sura-server`.
+
+| Launcher option | Behavior |
+| --- | --- |
+| `--models-dir DIR` | Select model directory. |
+| `--personas-dir DIR` | Select persona catalog directory. |
+| `--talker FILE`, `--codec FILE` | Select an explicit GGUF pair. |
+| `--persona-wav FILE`, `--persona-id ID` | Select reference/default persona. |
+| `--seed N` | Set exported `SURA_SEED`, default -1. This is a launcher flag. |
+| `--setup-only` | Save setup without loading the engine. |
+| `--no-prompt` | Fail on missing or invalid required settings. |
+| `--download-models` | Opt into fetching/verifying the pinned default GGUF pair. |
+| `--cache-dir DIR` | Select the conditioning cache for this invocation. |
+| `--clear-cache` | Remove generated conditioning cache files and exit. |
+| `--reset-config` | Remove saved per-user .env and exit. |
+| `--fresh-start` | Clear cache and saved setup, then continue startup. |
+
+CLI setup values override environment, saved setup and default paths.
+The launcher exports resolved settings to its child process and saves them in
+`$XDG_CONFIG_HOME/sura-server/.env`, default `~/.config/sura-server/.env`.
+The cache uses `XDG_CACHE_HOME` with the HOME fallback. It does not modify
+the parent shell or global OS environment. See the [complete startup contract](linux-launcher.md)
+for layout, validation, file precedence and native CLI distinctions.
+
+
+The launcher is installed by `tools/install-linux.sh [--build-dir DIR]
+[--prefix DIR] [--no-path-update]`. Default program files are under
+`~/.local/lib/sura-server` with a command link in `~/.local/bin`.
+Missing default persona files are copied offline into `SURA_PERSONAS_DIR`
+or `~/personas`. Existing files are preserved. Source-build installations
+still require the system runtime dependencies of their compiled binary.
+See the [installation, download and maintenance contract](linux-launcher.md).
