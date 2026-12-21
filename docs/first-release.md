@@ -65,3 +65,24 @@ The parent repository's release contract governs its publication workflow.
 This native source exporter neither publishes Python packages nor replaces
 that contract. Any publication must follow the applicable repository release
 process.
+
+## Local readiness record
+
+The extracted committed native source candidate built with GCC 13.3.0 on
+the development host. All six CTest checks passed from that extracted build.
+The source archive includes Apache-2.0, NOTICE, both vendored MIT licenses
+and the selected default voice with its separate license. The server help
+command ran successfully.
+
+Six benchmark-export tests and three source-archive tests passed. Python
+lint, scoped Markdown checks, project C++ formatting and source-document links
+were checked. A local absolute model-directory symlink was removed from
+version control without removing the model files. Raw recordings, weights,
+credentials, local assistant state, builds and the Rust implementation are
+excluded from the native archive.
+
+The CI workflow now builds and tests an extracted source archive. Hosted
+execution remains unverified because no GitHub remote is configured.
+Docker/Compose remain placeholders. No release version or tag was chosen.
+The native source preview is the candidate for merge review. This record
+does not claim completion of the planned Docker product or a public release.

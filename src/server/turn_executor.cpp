@@ -125,9 +125,9 @@ void Session::run_turn(const std::shared_ptr<TurnWork> & task) {
         if (segment.empty() || task->cancel.load(std::memory_order_relaxed))
             return true;
         debug_set_segment(*server_, task->id, segment);
-        status = server_->runtime.synthesize_stream(
-            segment, task->voice->conditioning, task->voice->transcript, task->cancel, emit_audio, failure,
-            task->seed);
+        status =
+            server_->runtime.synthesize_stream(segment, task->voice->conditioning, task->voice->transcript,
+                                               task->cancel, emit_audio, failure, task->seed);
         debug_set_phase(*server_, task->id, status == 0 ? "waiting_for_text" : "failed");
         if (status != 0)
             return false;
