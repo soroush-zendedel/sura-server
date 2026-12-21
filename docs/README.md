@@ -17,6 +17,8 @@ acceptance criteria remain authoritative in the [main README](../README.md).
 - [Real-time playback buffering issue](realtime-playback-buffering-issue.md):
   problem statement, likely producer/consumer causes, required measurements,
   and constraints for choosing a fix.
+- [Audio and message synchronization](audio-message-sync-plan.md): current
+  playback-clock fix and long-term shared-clock rendering design.
 - [Dialogue and real-time delivery modes](dialogue-delivery-mode-plan.md):
   proposed per-turn delivery policy, segment buffering, protocol decisions,
   bounds, and acceptance criteria.

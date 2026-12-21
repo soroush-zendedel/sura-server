@@ -26,6 +26,7 @@ SURA_MODELS_DIR=./models
 SURA_PERSONAS_DIR=./personas
 SURA_CACHE_DIR=./cache/conditioning
 SURA_BACKEND=cpu
+SURA_EXECUTION_MODE=overlap
 SURA_THREADS=3
 SURA_CODEC_THREADS=3
 SURA_STREAM_FRAMES=4
@@ -56,11 +57,13 @@ example file is useful when you want to pin thread counts and stream width.
 | `SURA_HOST` | Address | `127.0.0.1` | Listener bind address. |
 | `SURA_PORT` | `1..65535` | `1129` | Listener port. |
 | `SURA_BACKEND` | `cpu`, `blas` | `cpu` | Selects qwentts backend during initialization. |
+| `SURA_EXECUTION_MODE` | `overlap`, `serialized` | `overlap` | Selects overlapping or serialized talker/codec execution during initialization. |
 | `SURA_REFERENCE_CONDITIONING` | `speaker-only`, `icl` | `speaker-only` | Reference audio conditioning policy. |
 | `SURA_THREADS`, `SURA_CODEC_THREADS` | Nonnegative integer | `0` (automatic) | Talker and codec CPU worker overrides. |
 | `SURA_STREAM_FRAMES` | `1`, `2`, `4`, `8` | engine default | Streaming codec chunk width cap. |
 | `SURA_MAX_AUDIO_QUEUE_BYTES` | `65536..67108864` | `1048576` | Per-connection queued audio bound. |
 | `SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS` | `0..86400` | `300` | WebSocket idle timeout; zero disables it. |
+| `SURA_API_KEY` | Secret string | unset | Bearer key for protected administrative APIs. |
 
 Values are lowercase and exact. An unset or empty `SURA_BACKEND` selects
 `cpu`; any other value is rejected with a configuration error. The runtime maps this
@@ -70,6 +73,53 @@ operations the BLAS backend does not implement.
 
 CLI options take precedence over OS environment variables, which take
 precedence over `.env`, which takes precedence over built-in defaults.
+
+### Administrative API authentication
+
+Set `SURA_API_KEY` in the process environment or `.env` to protect
+administrative endpoints. Generate a 256-bit random key for one server process
+with `sura-server --generate-api-key`; the key is printed to stderr once and
+set in that process's `SURA_API_KEY` environment. Store it in a private secret
+store before restarting the service normally with `SURA_API_KEY` configured.
+The generated key is not written to `.env` automatically.
+
+Send the key using `Authorization: Bearer <key>`. A missing key configuration
+or invalid/missing bearer credential denies access to protected operations.
+Currently `POST /v1/cache/refresh` is protected. `/v1/info.authentication`
+reports whether authentication is configured and lists protected endpoints.
+Future administrative APIs must use the same bearer check. Read-only
+discovery/status and synthesis endpoints remain available without this key.
+`POST /v1/admin/restart` is also protected. It accepts an empty body, returns
+`202` when accepted, and replaces the server process with the same executable,
+arguments, and environment. It returns `409 busy` while inference or cache
+maintenance is active. The gateway forwards it at `POST /api/server/restart`;
+clients pass the bearer key to the gateway. Existing WebSocket connections are
+closed during restart. This operation restarts current configuration; it does
+not edit startup settings.
+`GET /v1/settings` returns the active backend and build-selected BLAS vendor,
+execution mode, model and asset paths, listener address, conditioning mode,
+thread counts, stream frame width, and queue/idle limits. Authenticated
+`PUT /v1/settings` accepts supported changes to these values, atomically
+updates `.env` in the server working directory with mode `0600`, updates the
+process environment, then schedules the safe restart. A successful response
+is `202`; inference/cache maintenance in progress returns `409`.
+The gateway proxies these routes at `/api/server/settings`. The browser settings
+menu sends the bearer key only for that request and clears its password field
+after success. These settings are restart-applied; this endpoint currently
+restarts the server process after current inference and cache maintenance have
+finished.
+
+Backend and execution mode are independent. Server backend selectors are
+`cpu` and `blas`; OpenBLAS, oneMKL, and BLIS are mutually exclusive build-time
+vendors for the generic BLAS device, not simultaneous runtime choices. The
+standalone `qwen-tts` CLI has additional vendor-checked aliases, but they are
+not server backend values. Execution mode selects the engine's codec/talker
+overlap (`overlap`) or synchronous codec execution (`serialized`).
+
+```sh
+curl -X POST http://127.0.0.1:1129/v1/cache/refresh \\
+  -H "Authorization: Bearer $SURA_API_KEY"
+```
 
 ## HTTP API discovery, status, and asset endpoints
 
@@ -128,6 +178,7 @@ command line is:
 | `--host ADDRESS` | No | `127.0.0.1` | Listener bind address. Binding `0.0.0.0` must be limited to a trusted private network. |
 | `--port PORT` | No | `1129` | TCP port in `1..65535`. |
 | `--backend cpu\|blas` | No | `SURA_BACKEND` or `cpu` | Backend for the native runtime. |
+| `--execution-mode overlap\|serialized` | No | `SURA_EXECUTION_MODE` or `overlap` | Select overlapping or serialized talker/codec execution, independently of the selected backend. |
 | `--reference-conditioning speaker-only\|icl` | No | `speaker-only` | `speaker-only` sends the profile speaker embedding without its transcript or RVQ codes. `icl` sends both codes and matching transcript when available. `/v1/info` reports the active mode. |
 | `--threads N` | No | Automatic | Explicit talker worker count; `0` keeps automatic selection. |
 | `--codec-threads N` | No | Automatic | Explicit codec worker count; `0` keeps automatic selection. |
@@ -370,8 +421,18 @@ not change the C++ service runtime.
 - `GET /api/catalog` proxies the upstream server's `/v1/catalog` for the local
   browser page. Persona and profile selects contain only IDs in that response.
 - `GET /api/info` proxies `/v1/info` so the Server settings panel can show live
-  runtime and asset configuration. The panel does not modify startup-only
-  backend, thread, or asset-directory settings.
+  runtime and asset configuration.
+- `GET /api/server/settings` returns the settings exposed by `sura-server`,
+  including backend, execution mode, threads, stream frame width, model/asset
+  paths, conditioning, listener address, and queue limits. Authenticated
+  `PUT /api/server/settings` accepts supported changes and forwards them to
+  `sura-server`; on acceptance the server writes `.env` in its working
+  directory, updates its environment, and safely restarts. The server window
+  offers both CPU overlap and CPU serialized execution modes; this is separate
+  from selecting CPU or the build's BLAS backend.
+- `POST /api/server/restart` forwards an authenticated restart request with the
+  current settings. The server refuses while inference or cache maintenance is
+  active and closes existing WebSocket connections during replacement.
 - `POST /api/database/open` accepts multipart field `database` with a Sura
   conversation SQLite file up to 64 MiB. The gateway validates and copies it
   into its private SQLite import directory, then switches the active store.
@@ -379,8 +440,9 @@ not change the C++ service runtime.
   across gateway restarts. A custom `--conversation-db` launch option remains
   authoritative on the next restart.
 - `GET /api/sessions/{session_id}/audio.wav` returns the last completed turn's
-  original 24 kHz mono PCM16 audio as a WAV file. Capture is bounded to 64 MiB;
-  the WebRTC status event reports `audio_export_available`. The page's Save
+  original 24 kHz mono PCM16 audio as a WAV file, captured for the full completed
+  turn in gateway memory. The WebRTC status event reports
+  `audio_export_available`. The page's Save
   conversation WAV action downloads the file and adds an in-session audio
   message with seek, volume, speed, and another Save WAV control.
 - `GET /api/conversation` returns the active saved conversation.
@@ -404,9 +466,10 @@ not change the C++ service runtime.
   matching chat message and appear in the Messages log. The compact top bar has
   clickable Status, Messages, and Server settings buttons; history, files, and
   the conversation default pause are in the hamburger menu. Server settings
-  show the live backend, thread counts, and asset paths. Backend, worker
-  counts, and asset folders are startup settings and require restarting
-  `sura-server`; the page can choose dialogue or realtime delivery per turn.
+  show the live backend, execution mode, thread counts, and asset paths. The
+  server settings window lets an authenticated user change supported runtime
+  settings and applies them through a safe server restart. The page can choose
+  dialogue or realtime delivery per turn.
   Pause fields hide number spinners, offer 50 ms suggestions, and accept typed
   custom millisecond values. Click the conversation title to
   rename it. Each message has an information button for pause settings and an
@@ -450,8 +513,9 @@ not change the C++ service runtime.
   The page pauses local playback immediately on Stop and stays busy until a
   terminal gateway status arrives; native inference may need to return before
   upstream cancellation completes.
-- Captions, segment audio receipt counts, status, and errors return as JSON on
-  the data channel. Audio returns as WebRTC RTP/Opus media. The upstream server
+- Captions, segment audio receipt counts, status, errors, and binary 24 kHz mono
+  PCM blocks return on the ordered data channel. The browser AudioWorklet
+  renders audio and message cues on a shared sample clock. The upstream server
   continues to own inference admission, profile validation, synthesis, and
   cancellation behavior.
 

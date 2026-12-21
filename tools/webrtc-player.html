@@ -46,6 +46,47 @@
     .drawer-section { display: grid; gap: .55rem; margin: 1rem 0; }
     .drawer-section label { color: #52616a; font-size: .82rem; font-weight: 650; }
     .drawer-section select { width: 100%; padding: .65rem; border: 1px solid #cad2d7; border-radius: .55rem; background: #fff; color: #17212b; }
+    .delivery-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: 0; border: 0; }
+    .delivery-option { display: flex; align-items: flex-start; gap: .55rem; min-width: 0; padding: .65rem; border: 1px solid #d5e0e4; border-radius: .65rem; background: #f8fafb; cursor: pointer; }
+    .delivery-option:has(input:checked) { border-color: #287c68; background: #eef7f3; box-shadow: inset 0 0 0 1px #287c68; }
+    .delivery-option input { flex: 0 0 auto; margin: .15rem 0 0; accent-color: #287c68; }
+    .delivery-copy { display: grid; gap: .2rem; }
+    .delivery-copy strong { color: #263a40; font-size: .82rem; }
+    .delivery-copy small { color: #66777c; font-size: .7rem; font-weight: 400; line-height: 1.35; }
+    .server-window { width: min(52rem, calc(100vw - 2rem)); max-height: min(88vh, 48rem); padding: 1rem; }
+    .server-window[open] { display: grid; gap: .75rem; }
+    .server-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .2rem .25rem .65rem; border-bottom: 1px solid #e6ecee; }
+    .server-header h2 { margin: 0; font-size: 1.1rem; }
+    .server-header p { margin: .2rem 0 0; color: #74838a; font-size: .72rem; }
+    .server-state { padding: .3rem .6rem; border: 1px solid #d5e7df; border-radius: 2rem; background: #eef7f3; color: #287c68; font-size: .7rem; font-weight: 700; }
+    .server-layout { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: .7rem; min-height: 0; overflow-y: auto; }
+    .server-card { min-width: 0; padding: .75rem; border: 1px solid #e2e9eb; border-radius: .8rem; background: linear-gradient(145deg, #fff, #f8fafb); }
+    .server-card h3 { margin: 0; color: #263a40; font-size: .82rem; }
+    .server-card .section-hint { margin: .2rem 0 .6rem; color: #718087; font-size: .68rem; line-height: 1.4; }
+    .server-delivery { grid-column: 1; }
+    .server-admin { grid-column: 1; }
+    .server-runtime { grid-column: 2; grid-row: 1 / span 2; }
+    .server-window .delivery-options { gap: .35rem; }
+    .server-window .delivery-option { padding: .5rem; }
+    .server-window .drawer-section { gap: .4rem; margin: 0; }
+    .server-window .drawer-section label { font-size: .72rem; }
+    .server-window input:not([type="radio"]), .server-window select { min-width: 0; padding: .42rem .5rem; border: 1px solid #d0dade; border-radius: .45rem; background: #fff; color: #17212b; font-size: .76rem; }
+    .server-admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    .server-admin-grid label { display: grid; gap: .25rem; }
+    .server-admin-grid .key-field, .server-admin-grid .apply-settings { grid-column: 1 / -1; }
+    .server-admin-grid .apply-settings { padding: .55rem .7rem; border-radius: .5rem; background: #287c68; color: white; font-size: .75rem; font-weight: 700; }
+    .admin-advanced { grid-column: 1 / -1; margin-top: .2rem; border-top: 1px solid #e6ecee; padding-top: .5rem; }
+    .admin-advanced summary { color: #53656c; cursor: pointer; font-size: .7rem; font-weight: 700; }
+    .admin-advanced-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin-top: .5rem; }
+    .admin-advanced-grid label { display: grid; gap: .2rem; }
+    .server-runtime-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+    .server-runtime-head .drawer-actions { align-items: center; justify-content: flex-end; }
+    .server-runtime-head button { padding: .4rem .55rem; border-radius: .45rem; background: #eaf2ef; color: #286d5c; font-size: .68rem; }
+    #server-info-updated { color: #718087; font-size: .63rem; }
+    .server-window .runtime-details { grid-template-columns: minmax(5.5rem, .7fr) minmax(0, 1.3fr); gap: .38rem .55rem; margin-top: .65rem; font-size: .69rem; }
+    .server-window .restart-note { margin: .55rem 0 0; padding: .5rem; font-size: .67rem; }
+    .server-window .drawer-footer { margin: 0; padding-top: .5rem; border-top: 1px solid #e6ecee; }
+    @media (max-width: 38rem) { .server-layout { grid-template-columns: 1fr; } .server-delivery, .server-admin, .server-runtime { grid-column: 1; grid-row: auto; } }
     .runtime-details { display: grid; grid-template-columns: minmax(8rem, .75fr) minmax(0, 1.5fr); gap: .45rem .8rem; margin: .8rem 0 0; font-size: .78rem; }
     .runtime-details dt { color: #6a7a80; }
     .runtime-details dd { min-width: 0; margin: 0; color: #273a40; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
@@ -118,12 +159,14 @@
     .speaker-picker select { width: 100%; padding: .65rem; border: 1px solid #cad2d7; border-radius: .55rem; background: #fff; color: #17212b; }
     #turn-button.active { background: #cf4c4c; color: white; }
     #turn-button:disabled { opacity: .58; }
-    .activity-window { display: flex; flex-direction: column; width: min(38rem, calc(100vw - 2rem)); overflow: hidden; }
+    .activity-window { display: flex; flex-direction: column; width: min(38rem, calc(100vw - 2rem)); height: min(34rem, calc(100dvh - 2rem)); max-height: calc(100dvh - 2rem); overflow: hidden; }
     .activity-window:not([open]) { display: none; }
+    .activity-window h2, .activity-tabs, .activity-window .drawer-footer { flex: 0 0 auto; }
     .activity-tabs { display: flex; gap: .4rem; margin-bottom: .75rem; }
     .activity-tabs button { padding: .45rem .7rem; border-radius: 1rem; background: #edf2f4; color: #405159; font-size: .78rem; }
     .activity-tabs button[aria-selected="true"] { background: #287c68; color: white; }
     .activity-log { display: grid; flex: 1 1 auto; gap: .4rem; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 0; margin: 0; list-style: none; }
+    .activity-log[hidden] { display: none; }
     .activity-log li { padding: .55rem .65rem; border-radius: .55rem; background: #f3f6f7; color: #405159; font-size: .8rem; overflow-wrap: anywhere; }
     .activity-log time { display: block; margin-bottom: .15rem; color: #829098; font-size: .66rem; }
     .activity-log .error { background: #fff0ef; color: #a52c2c; }
@@ -236,19 +279,48 @@
     <div class="drawer-footer"><button id="close-menu" type="button">Close</button></div>
   </dialog>
 
-  <dialog id="server-window" class="menu-window" aria-labelledby="server-window-title">
-    <h2 id="server-window-title">Sura server</h2>
-    <div class="drawer-section">
-      <label for="delivery-mode">Audio delivery mode</label>
-      <select id="delivery-mode">
-        <option value="dialogue">Dialogue · complete each message before playback</option>
-        <option value="realtime">Realtime · stream audio as it is generated</option>
-      </select>
-      <small>This mode is selected for each new turn.</small>
-      <small>Dialogue mode includes segment text captions; realtime mode prioritizes immediate chunk delivery.</small>
+  <dialog id="server-window" class="menu-window server-window" aria-labelledby="server-window-title">
+    <header class="server-header"><div><h2 id="server-window-title">Sura server</h2><p>Runtime status and controls</p></div><span id="server-state-badge" class="server-state">Loading</span></header>
+    <div class="server-layout">
+      <section class="server-card server-delivery">
+        <h3>Audio delivery</h3><p class="section-hint">Choose how the next turn is generated and played.</p>
+        <fieldset id="delivery-options" class="delivery-options" aria-label="Audio delivery mode">
+          <label class="delivery-option"><input type="radio" name="delivery-mode" value="dialogue"><span class="delivery-copy"><strong>Dialogue</strong><small>Message-by-message captions and playback.</small></span></label>
+          <label class="delivery-option"><input type="radio" name="delivery-mode" value="realtime"><span class="delivery-copy"><strong>Realtime</strong><small>Stream audio as generation proceeds.</small></span></label>
+        </fieldset>
+      </section>
+      <section class="server-card server-admin" id="admin-settings">
+        <h3>Runtime controls</h3><p class="section-hint">Backend and execution mode are separate. BLAS uses the vendor compiled into this server; its vendor is selected at build time.</p>
+        <div class="server-admin-grid">
+          <label class="key-field" for="admin-api-key">Admin key<input id="admin-api-key" type="password" autocomplete="off" placeholder="Enter for this change only"></label>
+          <label for="admin-backend">Backend<select id="admin-backend"><option value="cpu">CPU</option><option value="blas">BLAS</option></select></label>
+          <label for="admin-execution-mode">Execution mode<select id="admin-execution-mode"><option value="overlap">CPU overlap</option><option value="serialized">CPU serialized</option></select></label>
+          <label for="admin-threads">Talker threads<input id="admin-threads" type="number" min="0" max="256"></label>
+          <label for="admin-codec-threads">Codec threads<input id="admin-codec-threads" type="number" min="0" max="256"></label>
+          <label for="admin-stream-frames">Stream frames<select id="admin-stream-frames"><option>1</option><option>2</option><option>4</option><option>8</option></select></label>
+          <button id="apply-server-settings" class="apply-settings" type="button">Save and restart</button>
+          <details class="admin-advanced"><summary>Assets, conditioning, and limits</summary><div class="admin-advanced-grid">
+            <label for="admin-talker">Talker model<input id="admin-talker" type="text"></label>
+            <label for="admin-codec">Codec model<input id="admin-codec" type="text"></label>
+            <label for="admin-models-dir">Models folder<input id="admin-models-dir" type="text"></label>
+            <label for="admin-personas-dir">Personas folder<input id="admin-personas-dir" type="text"></label>
+            <label for="admin-cache-dir">Cache folder<input id="admin-cache-dir" type="text"></label>
+            <label for="admin-persona-wav">Default persona WAV<input id="admin-persona-wav" type="text"></label>
+            <label for="admin-persona-id">Default persona ID<input id="admin-persona-id" type="text"></label>
+            <label for="admin-conditioning">Reference conditioning<select id="admin-conditioning"><option value="speaker-only">Speaker only</option><option value="icl">ICL</option></select></label>
+            <label for="admin-audio-queue">Max audio queue bytes<input id="admin-audio-queue" type="number" min="65536" max="67108864" step="1"></label>
+            <label for="admin-idle-timeout">WebSocket idle timeout seconds<input id="admin-idle-timeout" type="number" min="0" max="86400" step="1"></label>
+            <label for="admin-host">Listener host (restart required)<input id="admin-host" type="text"></label>
+            <label for="admin-port">Listener port (restart required)<input id="admin-port" type="number" min="1" max="65535" step="1"></label>
+          </div></details>
+        </div>
+        <p class="restart-note">Changes are written to the server’s .env file and take effect after a safe restart.</p>
+      </section>
+      <section class="server-card server-runtime">
+        <div class="server-runtime-head"><h3>Live server details</h3><div class="drawer-actions"><button id="refresh-server" type="button">Refresh</button><span id="server-info-updated" role="status"></span></div></div>
+        <dl id="server-runtime-details" class="runtime-details"><dt>Loading</dt><dd>Reading through gateway…</dd></dl>
+      </section>
     </div>
-    <p class="restart-note">Backend, CPU threads, model folders, and persona folders are fixed when sura-server starts. These live values are shown below; change them in the server launch configuration and restart sura-server to apply changes.</p>
-    <dl id="server-runtime-details" class="runtime-details"><dt>Loading</dt><dd>Reading /v1/info…</dd></dl>
     <div class="drawer-footer"><button id="close-server" type="button">Close</button></div>
   </dialog>
 
@@ -300,7 +372,6 @@
     </form>
   </dialog>
 
-  <audio id="hidden-audio" autoplay></audio>
 
   <script>
     const chat = document.querySelector('#chat');
@@ -316,14 +387,18 @@
     const sendHoldIndicator = document.querySelector('#send-hold-indicator');
     const defaultSilence = document.querySelector('#default-silence');
     const turnButton = document.querySelector('#turn-button');
-    const audio = document.querySelector('#hidden-audio');
     const statusOpen = document.querySelector('#status-open');
     const statusLabel = document.querySelector('#status-label');
     const messagesOpen = document.querySelector('#messages-open');
     const serverOpen = document.querySelector('#server-open');
     const serverWindow = document.querySelector('#server-window');
     const serverRuntimeDetails = document.querySelector('#server-runtime-details');
-    const deliveryModeSelect = document.querySelector('#delivery-mode');
+    const serverStateBadge = document.querySelector('#server-state-badge');
+    const refreshServerButton = document.querySelector('#refresh-server');
+    const serverInfoUpdated = document.querySelector('#server-info-updated');
+    const adminApiKey = document.querySelector('#admin-api-key');
+    const applyServerSettingsButton = document.querySelector('#apply-server-settings');
+    const deliveryModeInputs = [...document.querySelectorAll('input[name="delivery-mode"]')];
     const databaseFileInput = document.querySelector('#database-file-input');
     const messageCount = document.querySelector('#message-count');
     const activityWindow = document.querySelector('#activity-window');
@@ -367,7 +442,10 @@
     let catalog;
     let peer;
     let channel;
-    let remoteStream;
+    let playbackAudioContext = null;
+    let playbackWorklet = null;
+    let renderedCues = [];
+    let cueTimer = null;
     let currentSessionId = null;
     let savedAudioMessages = [];
     let audioExportTitle = 'Conversation audio';
@@ -379,6 +457,7 @@
     let stopRequested = false;
     let playingMessageIndex = null;
     let captionMessageCursor = 0;
+    let serverRevision = null;
     let activeMessageIndices = null;
     let conversationId = null;
     let lastEdited = null;
@@ -434,12 +513,15 @@
     function renderServerInfo(info) {
       const runtime = info.runtime || {};
       const assets = info.asset_paths || {};
+      serverStateBadge.textContent = info.status?.state || 'Unknown';
+      serverStateBadge.dataset.state = info.status?.state || 'unknown';
       const threadText = setting => setting?.mode === 'explicit'
         ? `${setting.count} explicit` : 'Automatic';
       const frames = runtime.stream_frames === 'engine_default' ? 'Engine default' : runtime.stream_frames;
       const entries = [
         ['State', info.status?.state || 'Unknown'],
         ['Backend', runtime.backend || 'Unknown'],
+        ['Execution mode', runtime.execution_mode === 'serialized' ? 'CPU serialized' : 'CPU overlap'],
         ['Talker threads', threadText(runtime.talker_threads)],
         ['Codec threads', threadText(runtime.codec_threads)],
         ['Stream frames', frames ?? 'Unknown'],
@@ -457,6 +539,108 @@
         detail.textContent = String(value);
         return [term, detail];
       }));
+      serverInfoUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    }
+
+    async function refreshServerInformation() {
+      refreshServerButton.disabled = true;
+      try {
+        const response = await fetch('/api/server/revision', { cache: 'no-store' });
+        if (!response.ok) throw new Error(await response.text());
+        const data = await response.json();
+        const changed = serverRevision !== null && serverRevision !== data.revision;
+        serverRevision = data.revision;
+        catalog = data.catalog;
+        renderServerInfo(data.info);
+        const settingsResponse = await fetch('/api/server/settings', { cache: 'no-store' });
+        if (settingsResponse.ok) {
+          const settings = await settingsResponse.json();
+          document.querySelector('#admin-backend').value = settings.backend;
+          const blasOption = document.querySelector('#admin-backend option[value="blas"]');
+          blasOption.textContent = settings.blas_vendor && settings.blas_vendor !== 'Generic'
+            ? `BLAS · ${settings.blas_vendor}` : 'BLAS · build-selected vendor';
+          blasOption.disabled = !(settings.available_backends || ['cpu', 'blas']).includes('blas');
+          document.querySelector('#admin-execution-mode').value = settings.execution_mode || 'overlap';
+          document.querySelector('#admin-threads').value = settings.talker_threads;
+          document.querySelector('#admin-codec-threads').value = settings.codec_threads;
+          document.querySelector('#admin-stream-frames').value = String(settings.stream_frames || 8);
+          document.querySelector('#admin-talker').value = settings.talker || '';
+          document.querySelector('#admin-codec').value = settings.codec || '';
+          document.querySelector('#admin-models-dir').value = settings.models_dir || '';
+          document.querySelector('#admin-personas-dir').value = settings.personas_dir || '';
+          document.querySelector('#admin-cache-dir').value = settings.cache_dir || '';
+          document.querySelector('#admin-persona-wav').value = settings.persona_wav || '';
+          document.querySelector('#admin-persona-id').value = settings.persona_id || '';
+          document.querySelector('#admin-conditioning').value = settings.reference_conditioning || 'speaker-only';
+          document.querySelector('#admin-audio-queue').value = settings.max_audio_queue_bytes;
+          document.querySelector('#admin-idle-timeout').value = settings.websocket_idle_timeout_seconds;
+          document.querySelector('#admin-host').value = settings.host || '127.0.0.1';
+          document.querySelector('#admin-port').value = settings.port || 1129;
+        }
+        const selected = personaSelect.value;
+        personaSelect.replaceChildren(...catalog.personas.map(item => new Option(item.persona_id, item.persona_id)));
+        personaSelect.value = catalog.personas.some(item => item.persona_id === selected)
+          ? selected : catalog.default_persona_id;
+        refreshEmotionOptions(emotionSelect.value || 'neutral');
+        if (changed) setConnectionStatus('Server information changed and was refreshed');
+      } finally { refreshServerButton.disabled = false; }
+    }
+
+    function updateCaptionHighlight() {
+      if (!playbackAudioContext || !renderedCues.length) return;
+      const stamp = playbackAudioContext.getOutputTimestamp?.();
+      const outputTime = stamp && Number.isFinite(stamp.contextTime)
+        ? stamp.contextTime : playbackAudioContext.currentTime;
+      while (renderedCues.length && renderedCues[0].at <= outputTime) {
+        setPlayingMessage(renderedCues.shift().index);
+      }
+      if (renderedCues.length && cueTimer === null) {
+        cueTimer = setTimeout(() => { cueTimer = null; updateCaptionHighlight(); }, 10);
+      }
+    }
+
+    async function startAudioPlayback() {
+      if (!playbackAudioContext) {
+        playbackAudioContext = new AudioContext({ sampleRate: 24000, latencyHint: 'interactive' });
+        const source = `class SuraPcmPlayer extends AudioWorkletProcessor {
+          constructor() { super(); this.blocks = []; this.offset = 0; this.played = 0;
+            this.acked = 0; this.cues = []; this.ending = false; this.done = false;
+            this.port.onmessage = e => { const m=e.data;
+              if (m.type==='reset') { this.blocks=[]; this.offset=0; this.played=0; this.acked=0; this.cues=[]; this.ending=false; this.done=false; }
+              else if (m.type==='pcm') this.blocks.push(new Int16Array(m.buffer));
+              else if (m.type==='cue') this.cues.push(m);
+              else if (m.type==='end') this.ending=true;
+            };
+          }
+          process(_inputs, outputs) { const out=outputs[0]; const l=out[0], r=out[1]||out[0];
+            for(let i=0;i<l.length;i++) { let value=0;
+              while(this.blocks.length && this.offset>=this.blocks[0].length) { this.blocks.shift(); this.offset=0; }
+              if(this.blocks.length) { value=this.blocks[0][this.offset++]/32768; this.played++; this.acked++; }
+              l[i]=value; if(r!==l) r[i]=value;
+              while(this.cues.length && this.cues[0].sample < this.played) this.port.postMessage({type:'cue', index:this.cues.shift().index, at:(currentFrame+i)/sampleRate});
+            }
+            if(this.acked>=960) { this.port.postMessage({type:'ack', samples:this.played}); this.acked=0; }
+            if(this.ending && !this.blocks.length && !this.done) { this.done=true; this.port.postMessage({type:'done'}); }
+            return true;
+          }
+        } registerProcessor('sura-pcm-player', SuraPcmPlayer);`;
+        const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        try {
+          await playbackAudioContext.audioWorklet.addModule(url);
+        } finally { URL.revokeObjectURL(url); }
+        playbackWorklet = new AudioWorkletNode(playbackAudioContext, 'sura-pcm-player',
+          { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+        playbackWorklet.port.onmessage = event => {
+          const message = event.data;
+          if (message.type === 'cue') { renderedCues.push({ index: message.index, at: message.at }); updateCaptionHighlight(); }
+          else if (message.type === 'ack' && channel?.readyState === 'open')
+            channel.send(JSON.stringify({ type: 'audio_ack', samples: message.samples }));
+          else if (message.type === 'done' && channel?.readyState === 'open')
+            channel.send(JSON.stringify({ type: 'playback_done' }));
+        };
+        playbackWorklet.connect(playbackAudioContext.destination);
+      }
+      await playbackAudioContext.resume();
     }
 
     function appendSystemMessage(text, error = false) {
@@ -1069,12 +1253,11 @@
       messageText.focus();
     }
 
-    function toggleTurn(selectedMessageIndex = null) {
+    async function toggleTurn(selectedMessageIndex = null) {
       if (turnActive) {
         if (channel?.readyState === 'open' && !stopRequested) {
           stopRequested = true;
           setPlayingMessage(null);
-          audio.pause();
           updateTurnButton();
           setConnectionStatus('Audio stopped; waiting for server cancellation');
           try {
@@ -1099,12 +1282,12 @@
       activeMessageIndices = selectedMessageIndex === null
         ? messages.map((_, index) => index) : [selectedMessageIndex];
       captionMessageCursor = 0;
+      renderedCues = [];
       setPlayingMessage(null);
       if (selectedMessageIndex !== null) setPlayingMessage(selectedMessageIndex);
-      if (remoteStream) {
-        audio.srcObject = remoteStream;
-        audio.play().catch(() => setConnectionStatus('Press play in the browser audio settings to enable sound'));
-      }
+      try { await startAudioPlayback(); }
+      catch (error) { turnActive = false; updateTurnButton(); return setConnectionStatus(`Audio renderer failed: ${error.message}`); }
+      playbackWorklet.port.postMessage({ type: 'reset' });
       updateTurnButton();
       const playbackMessages = selectedMessageIndex === null ? messages : [messages[selectedMessageIndex]];
       const unavailable = playbackMessages.find(message => {
@@ -1127,15 +1310,10 @@
     async function connect() {
       if (peer) peer.close();
       peer = new RTCPeerConnection({ iceServers: [] });
-      peer.addTransceiver('audio', { direction: 'recvonly' });
-      peer.ontrack = event => {
-        remoteStream = event.streams[0];
-        audio.srcObject = remoteStream;
-        audio.play().catch(() => setConnectionStatus('Connected; browser audio playback needs user interaction'));
-      };
       peer.onconnectionstatechange = () => setConnectionStatus(`WebRTC: ${peer.connectionState}`);
       peer.ondatachannel = event => {
         channel = event.channel;
+        channel.binaryType = 'arraybuffer';
         const onOpen = () => {
           setConnectionStatus('Connected to Sura');
           reconnectButton.hidden = true;
@@ -1153,12 +1331,23 @@
           reconnectButton.hidden = false;
         };
         channel.onmessage = event => {
+          if (event.data instanceof ArrayBuffer) {
+            playbackWorklet?.port.postMessage({ type: 'pcm', buffer: event.data }, [event.data]);
+            return;
+          }
           let data;
           try { data = JSON.parse(event.data); } catch { return; }
-          if (data.type === 'caption') {
+          if (data.type === 'audio_reset') {
+            playbackWorklet?.port.postMessage({ type: 'reset' });
+          } else if (data.type === 'audio_end') {
+            playbackWorklet?.port.postMessage({ type: 'end' });
+          } else if (data.type === 'caption') {
             appendSystemMessage(`${data.persona_id} · ${data.emotion_id}: ${data.text}`);
             const captionIndex = findCaptionMessage(data);
-            if (captionIndex !== null) setPlayingMessage(captionIndex);
+            if (captionIndex !== null) {
+              playbackWorklet?.port.postMessage({ type: 'cue', index: captionIndex,
+                sample: Number(data.audio_start_sample) || 0 });
+            }
           } else if (data.type === 'status') {
             if (data.status === 'generating') {
               turnActive = true;
@@ -1168,10 +1357,8 @@
               turnActive = false;
               stopRequested = false;
               audioExportAvailable = data.status === 'complete' && data.audio_export_available === true;
-              if (data.status === 'complete' && !audioExportAvailable) {
-                appendSystemMessage('WAV export is unavailable because the audio exceeded the 64 MiB capture limit.');
-              }
               setPlayingMessage(null);
+              renderedCues = [];
               activeMessageIndices = null;
             } else if (data.status === 'cancelling') {
               stopRequested = true;
@@ -1349,9 +1536,7 @@
       detail.textContent = 'Loading live settings…';
       serverRuntimeDetails.append(term, detail);
       try {
-        const response = await fetch('/api/info', { cache: 'no-store' });
-        if (!response.ok) throw new Error(await response.text());
-        renderServerInfo(await response.json());
+        await refreshServerInformation();
       } catch (error) {
         serverRuntimeDetails.replaceChildren();
         const errorTerm = document.createElement('dt');
@@ -1361,12 +1546,50 @@
         serverRuntimeDetails.append(errorTerm, errorDetail);
       }
     };
-    deliveryModeSelect.value = ['dialogue', 'realtime'].includes(deliveryMode) ? deliveryMode : 'dialogue';
-    deliveryMode = deliveryModeSelect.value;
-    deliveryModeSelect.onchange = () => {
-      deliveryMode = deliveryModeSelect.value;
-      localStorage.setItem('sura-webrtc-delivery-mode', deliveryMode);
+    refreshServerButton.onclick = () => refreshServerInformation().catch(error => {
+      serverInfoUpdated.textContent = `Refresh failed: ${error.message}`;
+    });
+    applyServerSettingsButton.onclick = async () => {
+      const key = adminApiKey.value;
+      if (!key) return setConnectionStatus('Enter the admin API key to change server settings');
+      applyServerSettingsButton.disabled = true;
+      try {
+        const response = await fetch('/api/server/settings', { method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+          body: JSON.stringify({ backend: document.querySelector('#admin-backend').value,
+            execution_mode: document.querySelector('#admin-execution-mode').value,
+            talker_threads: Number(document.querySelector('#admin-threads').value),
+            codec_threads: Number(document.querySelector('#admin-codec-threads').value),
+            stream_frames: Number(document.querySelector('#admin-stream-frames').value),
+            talker: document.querySelector('#admin-talker').value,
+            codec: document.querySelector('#admin-codec').value,
+            models_dir: document.querySelector('#admin-models-dir').value,
+            personas_dir: document.querySelector('#admin-personas-dir').value,
+            cache_dir: document.querySelector('#admin-cache-dir').value,
+            persona_wav: document.querySelector('#admin-persona-wav').value,
+            persona_id: document.querySelector('#admin-persona-id').value,
+            reference_conditioning: document.querySelector('#admin-conditioning').value,
+            max_audio_queue_bytes: Number(document.querySelector('#admin-audio-queue').value),
+            websocket_idle_timeout_seconds: Number(document.querySelector('#admin-idle-timeout').value),
+            host: document.querySelector('#admin-host').value,
+            port: Number(document.querySelector('#admin-port').value) }) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || result.error || response.statusText);
+        adminApiKey.value = '';
+        serverInfoUpdated.textContent = 'Settings saved; waiting for server restart';
+        setConnectionStatus('Server settings saved; reconnecting after restart');
+      } catch (error) { setConnectionStatus(`Could not update server settings: ${error.message}`); }
+      finally { applyServerSettingsButton.disabled = false; }
     };
+    deliveryMode = ['dialogue', 'realtime'].includes(deliveryMode) ? deliveryMode : 'dialogue';
+    deliveryModeInputs.forEach(input => {
+      input.checked = input.value === deliveryMode;
+      input.addEventListener('change', () => {
+        if (!input.checked) return;
+        deliveryMode = input.value;
+        localStorage.setItem('sura-webrtc-delivery-mode', deliveryMode);
+      });
+    });
     document.querySelector('#close-server').onclick = () => serverWindow.close();
     serverWindow.addEventListener('click', event => {
       if (event.target === serverWindow) serverWindow.close();
@@ -1424,9 +1647,7 @@
 
     (async () => {
       try {
-        const response = await fetch('/api/catalog');
-        if (!response.ok) throw new Error(await response.text());
-        catalog = await response.json();
+        await refreshServerInformation();
         if (!catalog.ready || !catalog.personas?.length) throw new Error('sura-server catalog is not ready');
         setConnectionStatus(`${catalog.personas.length} personas available`);
         personaSelect.replaceChildren(...catalog.personas.map(item => new Option(item.persona_id, item.persona_id)));
@@ -1447,7 +1668,8 @@
           }
         }
         window.setInterval(() => pollCurrentConversation().catch(error =>
-          setConnectionStatus(`Conversation sync failed: ${error.message}`)), 1200);
+          setConnectionStatus(`Conversation sync failed: ${error.message}`)), 10000);
+        window.setInterval(() => refreshServerInformation().catch(() => {}), 30000);
         await connect();
       } catch (error) {
         setConnectionStatus(`Setup failed: ${error.message}`);

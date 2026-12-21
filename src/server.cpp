@@ -21,6 +21,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <cstdio>
 #include <iostream>
 #include <iomanip>
 #include <iterator>
@@ -29,11 +30,13 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <sstream>
 #include <set>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <thread>
 #include <vector>
 
@@ -61,8 +64,61 @@ constexpr int kSocketSendBufferBytes = 16 * 1024;
 constexpr char kSubprotocol[] = "sura.tts.v1";
 constexpr char kDebugSubprotocol[] = "sura.debug.v1";
 volatile std::sig_atomic_t stop_requested = 0;
+std::atomic<bool> restart_requested{false};
+std::mutex restart_args_mutex;
+std::vector<std::string> restart_args;
 
 void request_stop(int) { stop_requested = 1; }
+
+bool authorized_request(const http::request<http::string_body> & request,
+                       const std::string & api_key) {
+    if (api_key.empty()) return false;
+    const auto value = request[http::field::authorization];
+    const std::string expected = "Bearer " + api_key;
+    if (value.size() != expected.size()) return false;
+    unsigned char difference = 0;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        difference |= static_cast<unsigned char>(value[i] ^ expected[i]);
+    return difference == 0;
+}
+
+void persist_runtime_settings(const std::map<std::string, std::string> & updates) {
+    std::ifstream input(".env");
+    std::vector<std::string> lines;
+    std::set<std::string> written;
+    std::string line;
+    while (std::getline(input, line)) {
+        const auto equals = line.find('=');
+        if (equals != std::string::npos) {
+            const auto key = line.substr(0, equals);
+            const auto found = updates.find(key);
+            if (found != updates.end()) {
+                lines.push_back(key + "=" + found->second);
+                written.insert(key);
+                continue;
+            }
+        }
+        lines.push_back(line);
+    }
+    for (const auto & [key, value] : updates)
+        if (!written.count(key)) lines.push_back(key + "=" + value);
+    const std::string temporary = ".env.restart-tmp";
+    {
+        std::ofstream output(temporary, std::ios::trunc);
+        if (!output) throw std::runtime_error("cannot create temporary .env file");
+        for (const auto & entry : lines) output << entry << '\n';
+        output.flush();
+        if (!output) throw std::runtime_error("cannot write temporary .env file");
+    }
+    ::chmod(temporary.c_str(), 0600);
+    if (std::rename(temporary.c_str(), ".env") != 0) {
+        std::remove(temporary.c_str());
+        throw std::runtime_error("cannot atomically replace .env");
+    }
+    for (const auto & [key, value] : updates)
+        if (setenv(key.c_str(), value.c_str(), 1) != 0)
+            throw std::runtime_error("cannot update process environment");
+}
 
 struct ServerConfig {
     std::string talker;
@@ -80,6 +136,10 @@ struct ServerConfig {
     int stream_frames = 0;
     std::size_t max_queued_audio_bytes = kDefaultMaxQueuedAudioBytes;
     unsigned websocket_idle_timeout_seconds = 300;
+    std::string api_key;
+    std::string execution_mode = "overlap";
+    std::string listen_host = "127.0.0.1";
+    unsigned listen_port = 1129;
 };
 
 bool resolve_default_model_pair(ServerConfig & config) {
@@ -137,11 +197,16 @@ struct SharedServer {
     int stream_frames = 0;
     std::size_t max_queued_audio_bytes = kDefaultMaxQueuedAudioBytes;
     unsigned websocket_idle_timeout_seconds = 300;
+    std::string api_key;
+    std::string execution_mode = "overlap";
+    std::string listen_host = "127.0.0.1";
+    unsigned listen_port = 1129;
     CoreLimits limits;
     std::shared_ptr<InferenceAdmission> admission = std::make_shared<InferenceAdmission>();
     std::atomic<std::size_t> connections{0};
     std::atomic<std::size_t> active_workers{0};
     std::atomic<bool> cache_refreshing{false};
+    std::atomic<bool> restart_pending{false};
     mutable std::mutex cache_status_mutex;
     std::string cache_refresh_state = "idle";
     std::string cache_refresh_job_id;
@@ -347,6 +412,8 @@ json::object info_document(const SharedServer & server) {
     endpoints["readiness"] = json::object{{"method", "GET"}, {"path", "/health/ready"}};
     endpoints["cache_status"] = json::object{{"method", "GET"}, {"path", "/v1/cache/status"}};
     endpoints["cache_refresh"] = json::object{{"method", "POST"}, {"path", "/v1/cache/refresh"}};
+    endpoints["restart"] = json::object{{"method", "POST"}, {"path", "/v1/admin/restart"},
+        {"authentication", "Bearer"}};
     endpoints["debug_stream"] = json::object{{"transport", "websocket"}, {"path", "/v1/debug"},
                                              {"subprotocol", kDebugSubprotocol}};
     endpoints["synthesis"] = json::object{{"transport", "websocket"}, {"path", "/v1/tts"},
@@ -383,6 +450,10 @@ json::object info_document(const SharedServer & server) {
                               {"live_debug_stream", true}, {"mid_turn_profile_switching", true}};
     json::object runtime{{"backend", server.backend}, {"engine_version", server.runtime.version()},
                          {"reference_conditioning", server.reference_conditioning},
+                         {"execution_mode", server.execution_mode},
+                         {"blas_vendor", SURA_SERVER_BLAS_VENDOR},
+                         {"available_backends", SURA_SERVER_HAS_BLAS
+                            ? json::array{"cpu", "blas"} : json::array{"cpu"}},
                          {"talker_threads", thread_setting(server.talker_threads)},
                          {"codec_threads", thread_setting(server.codec_threads)},
                          {"stream_frames", server.stream_frames == 0
@@ -412,7 +483,11 @@ json::object info_document(const SharedServer & server) {
                         {"defaults", json::object{{"persona_id", server.default_persona_id},
                                                   {"emotion_id", "neutral"}}},
                         {"cache_refresh", std::move(refresh_status)},
-                        {"cache_refresh_supported", true}, {"catalog_path", "/v1/catalog"}};
+                        {"cache_refresh_supported", true}, {"authentication", json::object{
+                            {"scheme", "Bearer"}, {"configured", !server.api_key.empty()},
+                            {"protected_endpoints", json::array{"POST /v1/cache/refresh",
+                                "POST /v1/admin/restart", "PUT /v1/settings"}}}},
+                        {"catalog_path", "/v1/catalog"}};
 }
 
 json::object discovery_document(const SharedServer & server) {
@@ -426,6 +501,10 @@ json::object discovery_document(const SharedServer & server) {
                             {"readiness", "/health/ready"},
                             {"cache_status", "/v1/cache/status"},
                             {"cache_refresh", json::object{{"method", "POST"}, {"path", "/v1/cache/refresh"}}},
+                            {"restart", json::object{{"method", "POST"}, {"path", "/v1/admin/restart"},
+                                {"authentication", "Bearer"}}},
+                            {"settings", json::object{{"methods", json::array{"GET", "PUT"}},
+                                {"path", "/v1/settings"}}},
                             {"debug_stream", json::object{{"transport", "websocket"},
                                                           {"path", "/v1/debug"},
                                                           {"subprotocol", kDebugSubprotocol}}},
@@ -937,7 +1016,10 @@ public:
                     return;
                 }
                 if (target == "/v1/cache/refresh") {
-                    if (self->request_.method() != http::verb::post) {
+                    if (!authorized_request(self->request_, self->server_->api_key)) {
+                        self->respond_http(http::status::unauthorized,
+                            json::serialize(json::object{{"error", "unauthorized"}}));
+                    } else if (self->request_.method() != http::verb::post) {
                         self->respond_http(http::status::method_not_allowed,
                             json::serialize(json::object{{"error", "method_not_allowed"}}));
                     } else if (!self->request_.body().empty()) {
@@ -957,6 +1039,175 @@ public:
                                 json::serialize(json::object{{"type", "cache_refresh"},
                                                              {"job_id", job_id}, {"state", "running"},
                                                              {"status_path", "/v1/cache/status"}}));
+                        }
+                    }
+                    return;
+                }
+                if (target == "/v1/admin/restart") {
+                    if (!authorized_request(self->request_, self->server_->api_key)) {
+                        self->respond_http(http::status::unauthorized,
+                            json::serialize(json::object{{"error", "unauthorized"}}));
+                    } else if (self->request_.method() != http::verb::post) {
+                        self->respond_http(http::status::method_not_allowed,
+                            json::serialize(json::object{{"error", "method_not_allowed"}}));
+                    } else if (!self->request_.body().empty()) {
+                        self->respond_http(http::status::bad_request,
+                            json::serialize(json::object{{"error", "body_not_allowed"}}));
+                    } else if (self->server_->cache_refreshing.load(std::memory_order_relaxed) ||
+                               !self->server_->admission->try_acquire_maintenance()) {
+                        self->respond_http(http::status::conflict,
+                            json::serialize(json::object{{"error", "busy"},
+                                {"message", "restart refused while inference or cache maintenance is active"}}));
+                    } else {
+                        self->server_->restart_pending.store(true, std::memory_order_relaxed);
+                        self->respond_http(http::status::accepted,
+                            json::serialize(json::object{{"type", "restart"}, {"state", "accepted"},
+                                {"message", "server will restart with its current configuration"}}));
+                        restart_requested.store(true, std::memory_order_relaxed);
+                    }
+                    return;
+                }
+                if (target == "/v1/settings") {
+                    if (self->request_.method() == http::verb::get) {
+                        self->respond_http(http::status::ok, json::serialize(json::object{
+                            {"backend", self->server_->backend},
+                            {"blas_vendor", SURA_SERVER_BLAS_VENDOR},
+                            {"available_backends", SURA_SERVER_HAS_BLAS
+                                ? json::array{"cpu", "blas"} : json::array{"cpu"}},
+                            {"execution_mode", self->server_->execution_mode},
+                            {"talker", self->server_->talker_path}, {"codec", self->server_->codec_path},
+                            {"models_dir", self->server_->models_search_directory},
+                            {"personas_dir", self->server_->personas_directory},
+                            {"cache_dir", self->server_->cache_dir},
+                            {"persona_wav", self->server_->reference_wav_override},
+                            {"persona_id", self->server_->default_persona_id},
+                            {"host", self->server_->listen_host}, {"port", self->server_->listen_port},
+                            {"reference_conditioning", self->server_->reference_conditioning == "icl" ? "icl" : "speaker-only"},
+                            {"talker_threads", self->server_->talker_threads},
+                            {"codec_threads", self->server_->codec_threads},
+                            {"stream_frames", self->server_->stream_frames},
+                            {"max_audio_queue_bytes", self->server_->max_queued_audio_bytes},
+                            {"websocket_idle_timeout_seconds", self->server_->websocket_idle_timeout_seconds},
+                            {"restart_required", false}}));
+                    } else if (self->request_.method() != http::verb::put) {
+                        self->respond_http(http::status::method_not_allowed,
+                            json::serialize(json::object{{"error", "method_not_allowed"}}));
+                    } else if (!authorized_request(self->request_, self->server_->api_key)) {
+                        self->respond_http(http::status::unauthorized,
+                            json::serialize(json::object{{"error", "unauthorized"}}));
+                    } else {
+                        try {
+                            beast::error_code parse_error;
+                            auto body = json::parse(self->request_.body(), parse_error);
+                            if (parse_error || !body.is_object()) throw std::invalid_argument("expected JSON object");
+                            std::map<std::string, std::string> updates;
+                            const auto & values = body.as_object();
+                            if (const auto it = values.find("backend"); it != values.end()) {
+                                if (!it->value().is_string()) throw std::invalid_argument("backend must be a string");
+                                const std::string v(it->value().as_string());
+                                if (v != "cpu" && v != "blas") throw std::invalid_argument("backend must be cpu or blas");
+                                if (v == "blas" && !SURA_SERVER_HAS_BLAS)
+                                    throw std::invalid_argument("this server build has no BLAS backend");
+                                updates["SURA_BACKEND"] = v;
+                            }
+                            if (const auto it = values.find("execution_mode"); it != values.end()) {
+                                if (!it->value().is_string()) throw std::invalid_argument("execution_mode must be a string");
+                                const std::string v(it->value().as_string());
+                                if (v != "overlap" && v != "serialized")
+                                    throw std::invalid_argument("execution_mode must be overlap or serialized");
+                                updates["SURA_EXECUTION_MODE"] = v;
+                            }
+                            const std::pair<const char *, const char *> string_settings[] = {
+                                {"talker", "SURA_TALKER"}, {"codec", "SURA_CODEC"},
+                                {"models_dir", "SURA_MODELS_DIR"}, {"personas_dir", "SURA_PERSONAS_DIR"},
+                                {"cache_dir", "SURA_CACHE_DIR"}, {"persona_wav", "SURA_PERSONA_WAV"},
+                                {"persona_id", "SURA_PERSONA_ID"}};
+                            for (const auto & [name, env] : string_settings) {
+                                const auto it = values.find(name);
+                                if (it == values.end()) continue;
+                                if (!it->value().is_string()) throw std::invalid_argument(std::string(name) + " must be a string");
+                                const std::string v(it->value().as_string());
+                                const bool optional = std::string(name) == "persona_wav";
+                                if ((!optional && v.empty()) || v.size() > 4096 || v.find_first_of("\r\n=") != std::string::npos)
+                                    throw std::invalid_argument(std::string(name) + " must be nonempty and contain no newline or '='");
+                                updates[env] = v;
+                            }
+                            if (const auto it = values.find("host"); it != values.end()) {
+                                if (!it->value().is_string()) throw std::invalid_argument("host must be a string");
+                                const std::string host(it->value().as_string());
+                                (void) net::ip::make_address(host);
+                                updates["SURA_HOST"] = host;
+                            }
+                            if (const auto it = values.find("reference_conditioning"); it != values.end()) {
+                                if (!it->value().is_string()) throw std::invalid_argument("reference_conditioning must be a string");
+                                const std::string v(it->value().as_string());
+                                if (v != "speaker-only" && v != "icl") throw std::invalid_argument("reference_conditioning must be speaker-only or icl");
+                                updates["SURA_REFERENCE_CONDITIONING"] = v;
+                            }
+                            auto integer = [&](const char * name, const char * env, int maximum) {
+                                const auto it = values.find(name);
+                                if (it == values.end()) return;
+                                if (!it->value().is_int64()) throw std::invalid_argument(std::string(name) + " must be an integer");
+                                const auto v = it->value().as_int64();
+                                if (v < 0 || v > maximum) throw std::invalid_argument(std::string(name) + " is out of range");
+                                updates[env] = std::to_string(v);
+                            };
+                            integer("talker_threads", "SURA_THREADS", 256);
+                            integer("codec_threads", "SURA_CODEC_THREADS", 256);
+                            integer("stream_frames", "SURA_STREAM_FRAMES", 8);
+                            integer("max_audio_queue_bytes", "SURA_MAX_AUDIO_QUEUE_BYTES", 64 * 1024 * 1024);
+                            integer("websocket_idle_timeout_seconds", "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS", 86400);
+                            integer("port", "SURA_PORT", 65535);
+                            if (updates.count("SURA_PORT") && updates["SURA_PORT"] == "0")
+                                throw std::invalid_argument("port must be 1..65535");
+                            if (updates.empty()) throw std::invalid_argument("no supported settings supplied");
+                            if (updates.count("SURA_STREAM_FRAMES") && updates["SURA_STREAM_FRAMES"] != "1" &&
+                                updates["SURA_STREAM_FRAMES"] != "2" && updates["SURA_STREAM_FRAMES"] != "4" &&
+                                updates["SURA_STREAM_FRAMES"] != "8")
+                                throw std::invalid_argument("stream_frames must be 1, 2, 4, or 8");
+                            if (updates.count("SURA_MAX_AUDIO_QUEUE_BYTES") &&
+                                std::stoul(updates["SURA_MAX_AUDIO_QUEUE_BYTES"]) < 65536)
+                                throw std::invalid_argument("max_audio_queue_bytes must be at least 65536");
+                            if (self->server_->cache_refreshing.load() ||
+                                !self->server_->admission->try_acquire_maintenance()) {
+                                self->respond_http(http::status::conflict,
+                                    json::serialize(json::object{{"error", "busy"}}));
+                            } else {
+                                persist_runtime_settings(updates);
+                                self->server_->restart_pending.store(true);
+                                {
+                                    std::lock_guard<std::mutex> lock(restart_args_mutex);
+                                    restart_args.clear();
+                                    for (const auto & [key, value] : updates) {
+                                        const char * option = key == "SURA_BACKEND" ? "--backend" :
+                                            key == "SURA_EXECUTION_MODE" ? "--execution-mode" :
+                                            key == "SURA_TALKER" ? "--talker" :
+                                            key == "SURA_CODEC" ? "--codec" :
+                                            key == "SURA_MODELS_DIR" ? "--models-dir" :
+                                            key == "SURA_PERSONAS_DIR" ? "--personas-dir" :
+                                            key == "SURA_CACHE_DIR" ? "--cache-dir" :
+                                            key == "SURA_PERSONA_WAV" ? "--persona-wav" :
+                                            key == "SURA_PERSONA_ID" ? "--persona-id" :
+                                            key == "SURA_HOST" ? "--host" :
+                                            key == "SURA_PORT" ? "--port" :
+                                            key == "SURA_REFERENCE_CONDITIONING" ? "--reference-conditioning" :
+                                            key == "SURA_MAX_AUDIO_QUEUE_BYTES" ? "--max-audio-queue-bytes" :
+                                            key == "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS" ? "--websocket-idle-timeout-seconds" :
+                                            key == "SURA_THREADS" ? "--threads" :
+                                            key == "SURA_CODEC_THREADS" ? "--codec-threads" : "--stream-frames";
+                                        restart_args.emplace_back(option);
+                                        restart_args.push_back(value);
+                                    }
+                                }
+                                self->respond_http(http::status::accepted,
+                                    json::serialize(json::object{{"type", "settings_update"},
+                                        {"state", "restart_pending"}, {"settings", body},
+                                        {"message", "settings saved to .env; server restarting"}}));
+                                restart_requested.store(true);
+                            }
+                        } catch (const std::exception & error) {
+                            self->respond_http(http::status::bad_request,
+                                json::serialize(json::object{{"error", error.what()}}));
                         }
                     }
                     return;
@@ -1099,6 +1350,10 @@ private:
         const std::string type(json_type.data(), json_type.size());
         const std::string id(json_id.data(), json_id.size());
         if (type == "start") {
+            if (server_->restart_pending.load(std::memory_order_relaxed)) {
+                enqueue_json(error_event("restarting", "server restart is pending", id));
+                return;
+            }
             if (current_) {
                 enqueue_json(error_event("busy", "this connection already has an active turn", id));
                 return;
@@ -1805,12 +2060,14 @@ void print_help() {
               << "  --host ADDRESS        bind address (default: 127.0.0.1)\n"
               << "  --port PORT           WebSocket port (default: 1129)\n"
               << "  --backend cpu|blas    inference backend (default: SURA_BACKEND or cpu)\n"
+              << "  --execution-mode overlap|serialized (default: overlap)\n"
               << "  --reference-conditioning speaker-only|icl (default: speaker-only)\n"
               << "  --threads N           talker worker override (default: automatic)\n"
               << "  --codec-threads N     codec worker override (default: automatic)\n"
               << "  --stream-frames N     streaming width 1, 2, 4, or 8 (default: 8)\n"
               << "  --max-audio-queue-bytes N maximum queued audio payload (default: 1048576)\n"
               << "  --websocket-idle-timeout-seconds N (default: 300, 0 disables)\n"
+              << "  --generate-api-key   generate and print a random API key for this process\n"
               << "  --help                show this help\n";
 }
 
@@ -1842,7 +2099,7 @@ void load_environment_file(const std::string & path) {
         "SURA_CACHE_DIR", "SURA_PERSONA_WAV", "SURA_PERSONA_ID", "SURA_HOST",
         "SURA_PORT", "SURA_BACKEND", "SURA_REFERENCE_CONDITIONING", "SURA_THREADS",
         "SURA_CODEC_THREADS", "SURA_STREAM_FRAMES", "SURA_MAX_AUDIO_QUEUE_BYTES",
-        "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS"};
+        "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS", "SURA_API_KEY", "SURA_EXECUTION_MODE"};
     std::string line;
     std::size_t line_number = 0;
     while (std::getline(input, line)) {
@@ -1880,8 +2137,10 @@ sura_server::ServerConfig parse_args(int argc, char ** argv) {
     std::string env_file;
     bool explicit_env_file = false;
     bool help_requested = false;
+    bool generate_api_key = false;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--help") help_requested = true;
+        if (std::string(argv[i]) == "--generate-api-key") generate_api_key = true;
         if (std::string(argv[i]) == "--env-file") {
             if (i + 1 >= argc) throw std::runtime_error("missing value for --env-file");
             if (explicit_env_file) throw std::runtime_error("--env-file may be specified only once");
@@ -1896,6 +2155,21 @@ sura_server::ServerConfig parse_args(int argc, char ** argv) {
     if (!help_requested && !env_file.empty()) load_environment_file(env_file);
 
     sura_server::ServerConfig config;
+    config.api_key = environment_value("SURA_API_KEY", "");
+    if (generate_api_key) {
+        std::random_device random;
+        static constexpr char hex[] = "0123456789abcdef";
+        config.api_key.clear();
+        std::uniform_int_distribution<unsigned> byte_distribution(0, 255);
+        for (int i = 0; i < 32; ++i) {
+            const auto byte = static_cast<unsigned char>(byte_distribution(random));
+            config.api_key.push_back(hex[byte >> 4]);
+            config.api_key.push_back(hex[byte & 15]);
+        }
+        if (setenv("SURA_API_KEY", config.api_key.c_str(), 1) != 0)
+            throw std::runtime_error("could not set SURA_API_KEY for this process");
+        std::cerr << "SURA_API_KEY=" << config.api_key << "\n";
+    }
     config.runtime = sura_server::RuntimeConfig::from_environment();
     config.talker = environment_value("SURA_TALKER", config.talker);
     config.codec = environment_value("SURA_CODEC", config.codec);
@@ -1992,6 +2266,10 @@ sura_server::ServerConfig parse_args(int argc, char ** argv) {
             if (value == "cpu") config.runtime.backend = sura_server::Backend::cpu;
             else if (value == "blas") config.runtime.backend = sura_server::Backend::blas;
             else throw std::runtime_error("--backend must be cpu or blas");
+        } else if (option == "--execution-mode") {
+            if (value == "overlap") config.runtime.execution_mode = sura_server::ExecutionMode::overlap;
+            else if (value == "serialized") config.runtime.execution_mode = sura_server::ExecutionMode::serialized;
+            else throw std::runtime_error("--execution-mode must be overlap or serialized");
         } else if (option == "--reference-conditioning") {
             if (value == "speaker-only")
                 config.runtime.reference_conditioning = sura_server::ReferenceConditioning::speaker_only;
@@ -2016,9 +2294,14 @@ int main(int argc, char ** argv) {
         server->default_persona_id = config.persona_id;
         server->max_queued_audio_bytes = config.max_queued_audio_bytes;
         server->websocket_idle_timeout_seconds = config.websocket_idle_timeout_seconds;
+        server->api_key = config.api_key;
+        server->listen_host = config.bind_address;
+        server->listen_port = config.port;
         server->backend = config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu";
         server->reference_conditioning = config.runtime.reference_conditioning ==
             sura_server::ReferenceConditioning::icl ? "icl" : "speaker_only";
+        server->execution_mode = config.runtime.execution_mode == sura_server::ExecutionMode::serialized
+            ? "serialized" : "overlap";
         server->talker_threads = config.cpu_threads;
         server->codec_threads = config.codec_threads;
         server->stream_frames = config.stream_frames;
@@ -2095,7 +2378,8 @@ int main(int argc, char ** argv) {
                   << (config.runtime.backend == sura_server::Backend::blas ? "blas" : "cpu")
                   << " reference_conditioning=" << server->reference_conditioning << '\n';
 
-        while (!sura_server::stop_requested) {
+        while (!sura_server::stop_requested &&
+               !sura_server::restart_requested.load(std::memory_order_relaxed)) {
             beast::error_code ec;
             tcp::socket socket(ioc);
             acceptor.accept(socket, ec);
@@ -2123,6 +2407,8 @@ int main(int argc, char ** argv) {
                     [](const auto & weak) { return weak.expired(); }), sessions.end());
             }
         }
+        const bool restart = sura_server::restart_requested.load(std::memory_order_relaxed);
+        if (restart) std::this_thread::sleep_for(std::chrono::milliseconds(250));
         acceptor.close();
         for (auto & weak : sessions) if (auto session = weak.lock()) session->shutdown();
         while (server->connections.load(std::memory_order_relaxed) != 0 ||
@@ -2132,6 +2418,22 @@ int main(int argc, char ** argv) {
         work_guard.reset();
         ioc.stop();
         for (auto & thread : io_threads) thread.join();
+        if (restart) {
+            std::cerr << "sura-server restarting with current configuration\n";
+            std::vector<std::string> arguments;
+            for (int i = 0; i < argc; ++i) arguments.emplace_back(argv[i]);
+            {
+                std::lock_guard<std::mutex> lock(sura_server::restart_args_mutex);
+                arguments.insert(arguments.end(), sura_server::restart_args.begin(),
+                                 sura_server::restart_args.end());
+            }
+            std::vector<char *> raw_arguments;
+            for (auto & argument : arguments) raw_arguments.push_back(argument.data());
+            raw_arguments.push_back(nullptr);
+            execv("/proc/self/exe", raw_arguments.data());
+            std::cerr << "sura-server restart failed: execv returned\n";
+            return 3;
+        }
         return 0;
     } catch (const std::exception & exception) {
         std::cerr << "sura-server startup error: " << exception.what() << '\n';

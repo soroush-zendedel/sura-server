@@ -406,6 +406,8 @@ protocol reusable for Python, native, and other WebSocket clients while
 allowing a separate browser media transport. The gateway is loopback-only by
 default and has not met production security/network acceptance criteria; see
 the [gateway guide](docs/webrtc-gateway.md).
+For message highlighting and WebRTC audio-clock synchronization, see the
+[audio synchronization plan](docs/audio-message-sync-plan.md).
 
 The gateway page uses a compact messaging layout: the composer is a single row
 with a persona/emotion picker and conversation playback on the left, the text
@@ -588,7 +590,13 @@ and the [backend benchmark report](docs/backend-benchmarks.md).
 The server process accepts `SURA_BACKEND=cpu` or `SURA_BACKEND=blas` for its
 single initialized runtime. It does not choose a different backend by output
 mode. The mode-based selection described above applies to the standalone
-development CLI only.
+development CLI only. `SURA_EXECUTION_MODE=overlap|serialized` independently
+selects CPU overlap or serialized codec execution. The WebRTC server settings
+window exposes both selectors, alongside supported startup settings. An
+authenticated `PUT /v1/settings` updates `.env` and safely restarts the server
+after active inference and cache maintenance finish. The backend selector
+offers CPU and BLAS when BLAS is present in the build; the BLAS vendor itself
+(such as OpenBLAS, oneMKL, or BLIS) is selected at build time.
 
 For local development, `./build/sura-server` uses documented local asset
 fallbacks and default listener settings. To save host-specific paths and

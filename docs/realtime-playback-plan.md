@@ -95,7 +95,8 @@ development and does not establish a production server transport.
 The current implementation placement is a companion gateway consuming the
 WebSocket API. Reconsider native WebRTC inside `sura-server` only if measured
 deployment needs justify the additional coupling. The current prototype uses
-aiortc, gateway-initiated offer/answer signaling through local HTTP, RTP/Opus audio, and
+aiortc, gateway-initiated offer/answer signaling through local HTTP, an ordered
+data channel carrying PCM and sample-aligned cues, and
 a data channel for commands/captions. Review supported platforms, maintenance,
 and interoperability before treating those choices as production decisions.
 

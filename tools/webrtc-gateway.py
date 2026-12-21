@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import hashlib
 import logging
 import os
 import re
@@ -17,21 +18,15 @@ import uuid
 from collections import deque
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
-from fractions import Fraction
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from aiohttp import ClientSession, WSMsgType, web
-import numpy as np
-from aiortc import MediaStreamError, MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
-from av import AudioFrame
-from av.audio.fifo import AudioFifo
-from av.audio.resampler import AudioResampler
+from aiortc import RTCPeerConnection, RTCSessionDescription
 
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE_RATE = 24_000
-OUTPUT_RATE = 48_000
 SURA_SUBPROTOCOL = "sura.tts.v1"
 MAX_CONTROL_BYTES = 64 * 1024
 MAX_TURN_TEXT_BYTES = 48 * 1024
@@ -39,7 +34,6 @@ MAX_CONVERSATION_MESSAGES = 32
 MAX_MESSAGE_TEXT_BYTES = 16 * 1024
 MAX_PAUSE_MS = 60_000
 MAX_PCM_BUFFER_BYTES = 1024 * 1024
-MAX_WAV_CAPTURE_BYTES = 64 * 1024 * 1024
 MAX_DATABASE_UPLOAD_BYTES = 64 * 1024 * 1024
 FRAME_SAMPLES = 960  # 20 ms at 48 kHz.
 
@@ -250,176 +244,10 @@ class ConversationChanged(Exception):
         self.current = current
 
 
-class PcmBuffer:
-    """Bounded mono PCM16 FIFO, measured in bytes and consumed asynchronously."""
-
-    def __init__(self, maximum_bytes: int = MAX_PCM_BUFFER_BYTES):
-        self.maximum_bytes = maximum_bytes
-        self.data = bytearray()
-        self.turn_boundaries: deque[int] = deque()
-        self.epoch = 0
-        self.closed = False
-        self.condition = asyncio.Condition()
-
-    async def put(self, pcm: bytes) -> None:
-        if len(pcm) > self.maximum_bytes:
-            raise RuntimeError("one upstream PCM message exceeds the WebRTC bridge buffer")
-        async with self.condition:
-            epoch = self.epoch
-            while not self.closed and len(self.data) + len(pcm) > self.maximum_bytes:
-                await self.condition.wait()
-            if self.closed:
-                raise RuntimeError("WebRTC audio receiver has closed")
-            if epoch != self.epoch:
-                return
-            self.data.extend(pcm)
-            self.condition.notify_all()
-
-    async def discard_pending(self) -> None:
-        async with self.condition:
-            self.epoch += 1
-            self.data.clear()
-            self.turn_boundaries.clear()
-            self.condition.notify_all()
-
-    async def get_frame(self, requested_bytes: int) -> bytes | None:
-        async with self.condition:
-            result = bytearray()
-            while len(result) < requested_bytes:
-                if self.turn_boundaries and self.turn_boundaries[0] == 0:
-                    if result:
-                        result.extend(bytes(requested_bytes - len(result)))
-                        return bytes(result)
-                    self.turn_boundaries.popleft()
-                    return b""  # Flush the resampler without ending the WebRTC track.
-                if not self.data:
-                    if self.closed:
-                        if result:
-                            result.extend(bytes(requested_bytes - len(result)))
-                            return bytes(result)
-                        return None
-                    await self.condition.wait()
-                    continue
-
-                available = len(self.data)
-                if self.turn_boundaries:
-                    available = min(available, self.turn_boundaries[0])
-                count = min(requested_bytes - len(result), available)
-                count -= count % 2
-                if count == 0:
-                    continue
-                result.extend(self.data[:count])
-                del self.data[:count]
-                for index in range(len(self.turn_boundaries)):
-                    self.turn_boundaries[index] -= count
-                self.condition.notify_all()
-            return bytes(result)
-
-    async def finish(self) -> None:
-        async with self.condition:
-            self.closed = True
-            self.condition.notify_all()
-
-    async def finish_turn(self) -> None:
-        async with self.condition:
-            if not self.closed:
-                self.turn_boundaries.append(len(self.data))
-                self.condition.notify_all()
-
-
-class BrowserAudioTrack(MediaStreamTrack):
-    kind = "audio"
-
-    def __init__(self, pcm: PcmBuffer):
-        super().__init__()
-        self.pcm = pcm
-        self.fifo = AudioFifo()
-        self.resampler = AudioResampler(format="s16", layout="stereo", rate=OUTPUT_RATE)
-        self.pts = 0
-        self.next_deadline: float | None = None
-        self.ended = False
-        self.turn_statuses: deque[str] = deque()
-        self.pending_turn_statuses: deque[str] = deque()
-        self.drain_epoch = 0
-        self.on_turn_drained = None
-
-    def finish_turn(self, status: str) -> None:
-        self.turn_statuses.append(status)
-
-    def discard_pending(self) -> None:
-        self.drain_epoch += 1
-        self.fifo = AudioFifo()
-        self.resampler = AudioResampler(format="s16", layout="stereo", rate=OUTPUT_RATE)
-        self.next_deadline = None
-        self.turn_statuses.clear()
-        self.pending_turn_statuses.clear()
-
-    async def report_drained_turn(self, status: str) -> None:
-        # Allow the final paced frame to leave the sender before releasing the
-        # peer for another turn and changing its visible playback state.
-        epoch = self.drain_epoch
-        await asyncio.sleep(0.06)
-        if epoch == self.drain_epoch and self.on_turn_drained is not None:
-            self.on_turn_drained(status)
-
-    def queue_resampled(self, frames) -> None:
-        # A new upstream turn starts a new resampler clock. RTP timestamps are
-        # assigned from self.pts when frames leave the FIFO, so keep this FIFO
-        # sample-ordered and discard the resampler's per-turn PTS values.
-        for frame in frames:
-            frame.pts = None
-            self.fifo.write(frame)
-
-    async def recv(self) -> AudioFrame:
-        while True:
-            frame = self.fifo.read(FRAME_SAMPLES, partial=bool(self.pending_turn_statuses))
-            if frame is not None:
-                frame.pts = self.pts
-                frame.time_base = Fraction(1, OUTPUT_RATE)
-                frame.sample_rate = OUTPUT_RATE
-                self.pts += frame.samples
-                now = time.monotonic()
-                if self.next_deadline is None or self.next_deadline < now:
-                    self.next_deadline = now
-                await asyncio.sleep(max(0.0, self.next_deadline - now))
-                self.next_deadline += frame.samples / OUTPUT_RATE
-                if self.fifo.samples == 0 and self.pending_turn_statuses:
-                    await self.report_drained_turn(self.pending_turn_statuses.popleft())
-                return frame
-            if self.ended:
-                raise MediaStreamError
-
-            pcm = await self.pcm.get_frame(FRAME_SAMPLES)  # 960 source bytes = 20 ms at 24 kHz.
-            if pcm is None:
-                self.ended = True
-                self.queue_resampled(self.resampler.resample(None))
-                continue
-            if pcm == b"":
-                self.queue_resampled(self.resampler.resample(None))
-                self.resampler = AudioResampler(format="s16", layout="stereo", rate=OUTPUT_RATE)
-                if self.turn_statuses:
-                    status = self.turn_statuses.popleft()
-                    if self.fifo.samples:
-                        self.pending_turn_statuses.append(status)
-                    else:
-                        await self.report_drained_turn(status)
-                continue
-
-            mono = np.frombuffer(pcm, dtype="<i2")
-            if mono.size == 0:
-                continue
-            source = AudioFrame.from_ndarray(mono.reshape(1, -1), format="s16", layout="mono")
-            source.sample_rate = SAMPLE_RATE
-            self.queue_resampled(self.resampler.resample(source))
-
-
 class BridgePeer:
     def __init__(self, peer: RTCPeerConnection, sura_url: str, on_close=None):
         self.peer = peer
         self.sura_url = sura_url
-        self.pcm = PcmBuffer()
-        self.audio_track = BrowserAudioTrack(self.pcm)
-        self.audio_track.on_turn_drained = self.on_audio_turn_drained
         self.channel = None
         self.upstream = None
         self.upstream_turn_accepted = False
@@ -430,14 +258,16 @@ class BridgePeer:
         self.received_audio_frames = 0
         self.turn_audio_pcm = bytearray()
         self.completed_audio_pcm: bytes | None = None
-        self.audio_capture_overflow = False
+        self.audio_sent_samples = 0
+        self.audio_acked_samples = 0
+        self.audio_ack_event = asyncio.Event()
+        self.playback_done = asyncio.Event()
         self.active_segment: dict | None = None
         self.running = False
         self.cancel_requested = False
         self.closed = False
         self.on_close = on_close
         self.answered = False
-        peer.addTrack(self.audio_track)
         self.channel = peer.createDataChannel("sura-control")
         self.bind_datachannel(self.channel)
         peer.on("connectionstatechange", self.on_connection_state)
@@ -452,7 +282,6 @@ class BridgePeer:
         @channel.on("message")
         def on_message(message):
             if not isinstance(message, str):
-                self.send({"type": "error", "message": "control channel accepts JSON text only"})
                 return
             if len(message.encode("utf-8")) > MAX_CONTROL_BYTES:
                 self.send({"type": "error", "message": "control message exceeds the 64 KiB limit"})
@@ -462,7 +291,33 @@ class BridgePeer:
             except json.JSONDecodeError:
                 self.send({"type": "error", "message": "invalid JSON control"})
                 return
-            asyncio.create_task(self.handle_control(value))
+            if not isinstance(value, dict):
+                self.send({"type": "error", "message": "control message must be a JSON object"})
+                return
+            if value.get("type") == "audio_ack":
+                try:
+                    acknowledged = int(value.get("samples", 0))
+                except (TypeError, ValueError):
+                    return
+                self.audio_acked_samples = max(self.audio_acked_samples,
+                                               min(self.audio_sent_samples, acknowledged))
+                self.audio_ack_event.set()
+            elif value.get("type") == "playback_done":
+                self.playback_done.set()
+            else:
+                asyncio.create_task(self.handle_control(value))
+
+    async def send_pcm(self, pcm: bytes) -> None:
+        if self.channel is None or self.channel.readyState != "open":
+            raise RuntimeError("WebRTC data channel is not open")
+        for offset in range(0, len(pcm), 960):
+            block = pcm[offset:offset + 960]
+            samples = len(block) // 2
+            while self.audio_sent_samples - self.audio_acked_samples >= 12_000:
+                self.audio_ack_event.clear()
+                await self.audio_ack_event.wait()
+            self.channel.send(block)
+            self.audio_sent_samples += samples
 
     def on_connection_state(self) -> None:
         logging.info("WebRTC peer states: connection=%s ice=%s signaling=%s",
@@ -538,12 +393,14 @@ class BridgePeer:
                 return
             self.running = True
             self.cancel_requested = False
+            self.audio_sent_samples = self.audio_acked_samples = 0
+            self.playback_done.clear()
+            self.send({"type": "audio_reset"})
             asyncio.create_task(self.synthesize(prepared, default_silence_ms, delivery_mode))
         elif kind == "cancel":
             if self.running:
                 self.cancel_requested = True
-                await self.pcm.discard_pending()
-                self.audio_track.discard_pending()
+                self.send({"type": "audio_reset"})
                 if self.upstream is None and self.upstream_generation_done:
                     self.running = False
                     self.cancel_requested = False
@@ -564,7 +421,6 @@ class BridgePeer:
         self.active_segment = None
         self.turn_audio_pcm.clear()
         self.completed_audio_pcm = None
-        self.audio_capture_overflow = False
         self.turn_id = "webrtc-" + uuid.uuid4().hex[:16]
         self.upstream_turn_accepted = False
         self.upstream_generation_done = False
@@ -644,7 +500,7 @@ class BridgePeer:
                                     self.active_segment["index"], len(event["text"]),
                                     first_sequence, next_sequence)
                                 # The upstream event is ordered before the matching SURA frames.
-                                # Forward caption metadata before publishing those samples to RTP.
+                                # The ordered data channel carries the caption cue before its PCM.
                                 self.send({"type": "caption", "segment_index": event["segment_index"],
                                     "persona_id": event["persona_id"], "emotion_id": event["emotion_id"],
                                     "text": event["text"],
@@ -672,14 +528,16 @@ class BridgePeer:
             self.upstream_generation_done = True
             self.upstream = None
             self.upstream_turn_accepted = False
-            if terminal_status == "complete" and not self.audio_capture_overflow:
+            if terminal_status == "complete":
                 self.completed_audio_pcm = bytes(self.turn_audio_pcm)
             self.turn_audio_pcm.clear()
-            if terminal_status is not None:
-                self.audio_track.finish_turn(terminal_status)
-                await self.pcm.finish_turn()
+            if terminal_status == "complete":
+                self.send({"type": "audio_end"})
+                await self.playback_done.wait()
+                self.on_audio_turn_drained(terminal_status)
+            elif terminal_status is not None:
+                self.on_audio_turn_drained(terminal_status)
             else:
-                await self.pcm.finish_turn()
                 self.running = False
                 self.cancel_requested = False
             if terminal_error is not None:
@@ -714,13 +572,8 @@ class BridgePeer:
                 self.active_segment["samples"] += len(pcm) // 2
         if self.cancel_requested:
             return
-        if not self.audio_capture_overflow:
-            if len(self.turn_audio_pcm) + len(pcm) <= MAX_WAV_CAPTURE_BYTES:
-                self.turn_audio_pcm.extend(pcm)
-            else:
-                self.turn_audio_pcm.clear()
-                self.audio_capture_overflow = True
-        await self.pcm.put(pcm)
+        self.turn_audio_pcm.extend(pcm)
+        await self.send_pcm(pcm)
 
     def finish_segment_accounting(self) -> None:
         segment = self.active_segment
@@ -744,8 +597,6 @@ class BridgePeer:
                 await self.upstream.send_json({"type": "cancel", "turn_id": self.turn_id})
             except Exception:
                 pass
-        await self.pcm.finish()
-        self.audio_track.stop()
         await self.peer.close()
         if self.on_close is not None:
             self.on_close(self)
@@ -753,6 +604,35 @@ class BridgePeer:
 
 async def index(_request: web.Request) -> web.Response:
     return web.FileResponse(ROOT / "webrtc-player.html")
+
+
+async def gateway_discovery(_request: web.Request) -> web.Response:
+    """Describe gateway routes so API clients can start from port 1221."""
+    return web.json_response({
+        "type": "api_index", "service": "sura-webrtc-gateway", "protocol_version": 1,
+        "description": "Local WebRTC and conversation API gateway; server APIs are proxied here.",
+        "endpoints": {
+            "player": {"method": "GET", "path": "/"},
+            "gateway_info": {"method": "GET", "path": "/api/info"},
+            "server_revision": {"method": "GET", "path": "/api/server/revision"},
+            "restart_server": {"method": "POST", "path": "/api/server/restart", "authentication": "Bearer"},
+            "server_settings": {"methods": ["GET", "PUT"], "path": "/api/server/settings", "write_authentication": "Bearer"},
+            "catalog": {"method": "GET", "path": "/api/catalog"},
+            "conversation": {"method": "GET", "path": "/api/conversation"},
+            "current_alias": {"method": "GET", "path": "/api/current"},
+            "conversations": {"method": "GET", "path": "/api/conversations"},
+            "create_conversation": {"method": "POST", "path": "/api/conversations"},
+            "get_conversation": {"method": "GET", "path": "/api/conversations/{conversation_id}"},
+            "activate_conversation": {"method": "POST", "path": "/api/current/activate"},
+            "save_current": {"method": "PUT", "path": "/api/current"},
+            "append_message": {"method": "POST", "path": "/api/current/messages"},
+            "open_database": {"method": "POST", "path": "/api/database/open"},
+            "conversation_audio": {"method": "GET", "path": "/api/sessions/{session_id}/audio.wav"},
+            "webrtc_offer": {"method": "POST", "path": "/offer"},
+            "webrtc_answer": {"method": "POST", "path": "/answer"},
+        },
+        "server_api_access": "Use /api/info and /api/catalog; the gateway proxies them to the configured sura-server.",
+    }, headers={"Cache-Control": "no-store"})
 
 
 async def catalog(request: web.Request) -> web.Response:
@@ -787,6 +667,80 @@ async def server_info(request: web.Request) -> web.Response:
     except Exception as error:
         raise web.HTTPBadGateway(text=f"could not load sura-server info: {error}") from error
     return web.json_response(payload, headers={"Cache-Control": "no-store"})
+
+
+async def server_revision(request: web.Request) -> web.Response:
+    upstream = urlsplit(request.app["sura_url"])
+    scheme = "https" if upstream.scheme == "wss" else "http"
+    info_url = urlunsplit((scheme, upstream.netloc, "/v1/info", "", ""))
+    catalog_url = urlunsplit((scheme, upstream.netloc, "/v1/catalog", "", ""))
+    try:
+        async with ClientSession() as session:
+            async with session.get(info_url, timeout=10) as response:
+                if response.status != 200:
+                    raise web.HTTPBadGateway(text=f"sura-server info returned HTTP {response.status}")
+                payload = await response.json()
+            async with session.get(catalog_url, timeout=10) as response:
+                if response.status != 200:
+                    raise web.HTTPBadGateway(text=f"sura-server catalog returned HTTP {response.status}")
+                catalog_payload = await response.json()
+    except web.HTTPException:
+        raise
+    except Exception as error:
+        raise web.HTTPBadGateway(text=f"could not read server revision: {error}") from error
+    serialized = json.dumps({"info": payload, "catalog": catalog_payload},
+                            sort_keys=True, separators=(",", ":"))
+    return web.json_response({"revision": hashlib.sha256(serialized.encode()).hexdigest(),
+                              "info": payload, "catalog": catalog_payload},
+                             headers={"Cache-Control": "no-store"})
+
+
+async def restart_server(request: web.Request) -> web.Response:
+    upstream = urlsplit(request.app["sura_url"])
+    scheme = "https" if upstream.scheme == "wss" else "http"
+    target = urlunsplit((scheme, upstream.netloc, "/v1/admin/restart", "", ""))
+    try:
+        async with ClientSession() as session:
+            async with session.post(target,
+                    headers={"Authorization": request.headers.get("Authorization", "")},
+                    timeout=5) as response:
+                return web.Response(body=await response.read(), status=response.status,
+                                    content_type=response.content_type,
+                                    headers={"Cache-Control": "no-store"})
+    except Exception as error:
+        raise web.HTTPBadGateway(text=f"could not request sura-server restart: {error}") from error
+
+
+async def server_settings(request: web.Request) -> web.Response:
+    upstream = urlsplit(request.app["sura_url"])
+    scheme = "https" if upstream.scheme == "wss" else "http"
+    target = urlunsplit((scheme, upstream.netloc, "/v1/settings", "", ""))
+    body = await request.read() if request.method == "PUT" else None
+    try:
+        async with ClientSession() as session:
+            async with session.request(request.method, target,
+                    headers={"Authorization": request.headers.get("Authorization", ""),
+                             "Content-Type": "application/json"},
+                    data=body,
+                    timeout=15) as response:
+                payload = await response.read()
+                if request.method == "PUT" and response.status == 202:
+                    try:
+                        settings = json.loads(body or b"{}")
+                        old = urlsplit(request.app["sura_url"])
+                        host = settings.get("host", old.hostname)
+                        if host == "0.0.0.0":
+                            host = "127.0.0.1"
+                        port = settings.get("port", old.port or 1129)
+                        netloc = f"{host}:{port}"
+                        request.app["sura_url"] = urlunsplit((old.scheme, netloc, old.path, "", ""))
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        pass
+                return web.Response(body=payload, status=response.status,
+                                    content_type=response.content_type,
+                                    headers={"Cache-Control": "no-store"})
+    except Exception as error:
+        raise web.HTTPBadGateway(text=f"could not reach sura-server settings API: {error}") from error
 
 
 def validate_conversation_database(path: Path) -> None:
@@ -865,9 +819,6 @@ async def conversation_audio(request: web.Request) -> web.Response:
     if bridge.running:
         raise web.HTTPConflict(text="conversation audio is not ready until playback completes")
     if bridge.completed_audio_pcm is None:
-        if bridge.audio_capture_overflow:
-            raise web.HTTPRequestEntityTooLarge(
-                max_size=MAX_WAV_CAPTURE_BYTES, actual_size=MAX_WAV_CAPTURE_BYTES + 1)
         raise web.HTTPConflict(text="no completed conversation audio is available")
     pcm = bridge.completed_audio_pcm
     header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(pcm), b"WAVE",
@@ -1071,8 +1022,14 @@ def main() -> None:
     except ValueError as error:
         parser.error(str(error))
     app.router.add_get("/", index)
+    app.router.add_get("/player", index)
+    app.router.add_get("/api", gateway_discovery)
     app.router.add_get("/api/catalog", catalog)
     app.router.add_get("/api/info", server_info)
+    app.router.add_get("/api/server/revision", server_revision)
+    app.router.add_post("/api/server/restart", restart_server)
+    app.router.add_get("/api/server/settings", server_settings)
+    app.router.add_put("/api/server/settings", server_settings)
     app.router.add_post("/api/database/open", switch_conversation_database)
     app.router.add_get("/api/sessions/{session_id}/audio.wav", conversation_audio)
     app.router.add_get("/api/conversation", initial_conversation)

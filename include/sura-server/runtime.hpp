@@ -22,9 +22,12 @@ enum class ReferenceConditioning {
     icl,
 };
 
+enum class ExecutionMode { overlap, serialized };
+
 struct RuntimeConfig {
     Backend backend = Backend::cpu;
     ReferenceConditioning reference_conditioning = ReferenceConditioning::speaker_only;
+    ExecutionMode execution_mode = ExecutionMode::overlap;
 
     // Reads SURA_BACKEND. An unset or empty value selects CPU. Reference
     // conditioning defaults to speaker-only so profile transcripts are not

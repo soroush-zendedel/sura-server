@@ -79,6 +79,34 @@ private:
     std::string old_value_;
 };
 
+class CodecExecutionEnvironment {
+public:
+    explicit CodecExecutionEnvironment(ExecutionMode mode) {
+        const char * old_value = std::getenv("QWEN_CODEC_SYNC");
+        had_old_value_ = old_value != nullptr;
+        if (had_old_value_) old_value_ = old_value;
+        const char * value = mode == ExecutionMode::serialized ? "1" : "0";
+#if defined(_WIN32)
+        if (_putenv_s("QWEN_CODEC_SYNC", value) != 0)
+            throw std::runtime_error("could not set QWEN_CODEC_SYNC for qwentts.cpp initialization");
+#else
+        if (setenv("QWEN_CODEC_SYNC", value, 1) != 0)
+            throw std::runtime_error("could not set QWEN_CODEC_SYNC for qwentts.cpp initialization");
+#endif
+    }
+    ~CodecExecutionEnvironment() {
+#if defined(_WIN32)
+        _putenv_s("QWEN_CODEC_SYNC", had_old_value_ ? old_value_.c_str() : "");
+#else
+        if (had_old_value_) setenv("QWEN_CODEC_SYNC", old_value_.c_str(), 1);
+        else unsetenv("QWEN_CODEC_SYNC");
+#endif
+    }
+private:
+    bool had_old_value_ = false;
+    std::string old_value_;
+};
+
 } // namespace
 
 RuntimeConfig RuntimeConfig::from_environment() {
@@ -91,6 +119,12 @@ RuntimeConfig RuntimeConfig::from_environment() {
     } else {
         throw std::invalid_argument("SURA_BACKEND must be 'cpu' or 'blas'");
     }
+    const char * execution = std::getenv("SURA_EXECUTION_MODE");
+    if (execution == nullptr || *execution == '\0' || std::string(execution) == "overlap")
+        config.execution_mode = ExecutionMode::overlap;
+    else if (std::string(execution) == "serialized")
+        config.execution_mode = ExecutionMode::serialized;
+    else throw std::invalid_argument("SURA_EXECUTION_MODE must be 'overlap' or 'serialized'");
     return config;
 }
 
@@ -135,6 +169,7 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
 
     std::lock_guard<std::mutex> lock(initialization_mutex());
     BackendEnvironment backend_environment(config.backend);
+    CodecExecutionEnvironment execution_environment(config.execution_mode);
 
     qt_init_params params;
     qt_init_default_params(&params);
