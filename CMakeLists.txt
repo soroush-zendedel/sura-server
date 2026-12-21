@@ -27,7 +27,17 @@ add_library(sura-protocol-core STATIC src/protocol_core.cpp)
 target_include_directories(sura-protocol-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(sura-protocol-core PUBLIC cxx_std_17)
 
-add_executable(sura-server src/server.cpp)
+add_library(sura-assets STATIC
+    src/audio/wav.cpp
+    src/persona/catalog.cpp
+    src/persona/cache.cpp
+    src/protocol/audio_framing.cpp
+)
+target_include_directories(sura-assets PUBLIC src include)
+target_link_libraries(sura-assets PRIVATE Boost::json)
+
+add_executable(sura-server src/server.cpp src/config/config.cpp)
+target_link_libraries(sura-server PRIVATE sura-assets)
 target_link_libraries(sura-server PRIVATE sura-runtime sura-protocol-core Boost::system Boost::json)
 target_compile_features(sura-server PRIVATE cxx_std_17)
 if(SURA_ENABLE_BLAS)
@@ -44,6 +54,13 @@ if(BUILD_TESTING)
     add_executable(test-admission tests/test-admission.cpp)
     target_link_libraries(test-admission PRIVATE sura-protocol-core)
     add_test(NAME admission COMMAND test-admission)
+
+    add_executable(test-assets tests/test-assets.cpp)
+    target_link_libraries(test-assets PRIVATE sura-assets)
+    add_test(NAME assets COMMAND test-assets ${CMAKE_CURRENT_SOURCE_DIR}/personas/default/neutral.wav)
+    add_executable(test-framing tests/test-framing.cpp)
+    target_link_libraries(test-framing PRIVATE sura-assets)
+    add_test(NAME framing COMMAND test-framing)
 
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

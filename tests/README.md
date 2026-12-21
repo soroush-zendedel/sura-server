@@ -21,3 +21,8 @@ environment file. Run the entire build before CTest.
 
 The initial CPU Release maintenance baseline passed these three tests using
 `ctest --test-dir <build> --output-on-failure`.
+
+The asset test copies only the licensed default WAV to a temporary directory.
+It covers transcript precedence, cache identity, RVQ round trips, malformed
+entries and truncated audio. The framing test checks byte order and clipping.
+Both passed alongside the three baseline tests after extraction.

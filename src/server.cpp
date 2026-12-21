@@ -1,4 +1,7 @@
-// Implements the local HTTP/WebSocket service, persona discovery/cache, and ordered synthesis turns.
+#include "config/config.hpp"
+#include "persona/catalog.hpp"
+#include "persona/cache.hpp"
+#include "protocol/audio_framing.hpp"
 #include "sura-server/protocol_core.hpp"
 #include "sura-server/runtime.hpp"
 #include "sha256.hpp"
@@ -52,7 +55,6 @@ namespace {
 
 constexpr std::size_t kMaxConnections = 32;
 constexpr std::size_t kMaxMessageBytes = 64 * 1024;
-constexpr std::size_t kDefaultMaxQueuedAudioBytes = 1024 * 1024;
 constexpr std::size_t kMaxDialogueSegmentBytes = 1024 * 1024;
 constexpr std::size_t kMaxQueuedControlBytes = 64 * 1024;
 constexpr std::size_t kMaxDebugTurnTextBytes = 1024 * 1024;
@@ -82,102 +84,8 @@ bool authorized_request(const http::request<http::string_body> & request,
     return difference == 0;
 }
 
-void persist_runtime_settings(const std::map<std::string, std::string> & updates) {
-    std::ifstream input(".env");
-    std::vector<std::string> lines;
-    std::set<std::string> written;
-    std::string line;
-    while (std::getline(input, line)) {
-        const auto equals = line.find('=');
-        if (equals != std::string::npos) {
-            const auto key = line.substr(0, equals);
-            const auto found = updates.find(key);
-            if (found != updates.end()) {
-                lines.push_back(key + "=" + found->second);
-                written.insert(key);
-                continue;
-            }
-        }
-        lines.push_back(line);
-    }
-    for (const auto & [key, value] : updates)
-        if (!written.count(key)) lines.push_back(key + "=" + value);
-    const std::string temporary = ".env.restart-tmp";
-    {
-        std::ofstream output(temporary, std::ios::trunc);
-        if (!output) throw std::runtime_error("cannot create temporary .env file");
-        for (const auto & entry : lines) output << entry << '\n';
-        output.flush();
-        if (!output) throw std::runtime_error("cannot write temporary .env file");
-    }
-    ::chmod(temporary.c_str(), 0600);
-    if (std::rename(temporary.c_str(), ".env") != 0) {
-        std::remove(temporary.c_str());
-        throw std::runtime_error("cannot atomically replace .env");
-    }
-    for (const auto & [key, value] : updates)
-        if (setenv(key.c_str(), value.c_str(), 1) != 0)
-            throw std::runtime_error("cannot update process environment");
-}
-
-struct ServerConfig {
-    std::string talker;
-    std::string codec;
-    std::string reference_wav;
-    std::string models_dir = "/app/models";
-    std::string personas_dir = "/app/personas";
-    std::string cache_dir = "cache/conditioning";
-    std::string persona_id = "default";
-    std::string bind_address = "127.0.0.1";
-    unsigned short port = 1129;
-    RuntimeConfig runtime;
-    int cpu_threads = 0;
-    int codec_threads = 0;
-    int stream_frames = 0;
-    std::size_t max_queued_audio_bytes = kDefaultMaxQueuedAudioBytes;
-    unsigned websocket_idle_timeout_seconds = 300;
-    std::string api_key;
-    std::string execution_mode = "overlap";
-    std::string listen_host = "127.0.0.1";
-    unsigned listen_port = 1129;
-};
-
-bool resolve_default_model_pair(ServerConfig & config) {
-    const std::string talker_name = "qwen-talker-0.6b-base-Q4_K_M.gguf";
-    const std::string codec_name = "qwen-tokenizer-12hz-Q4_K_M.gguf";
-    std::vector<std::filesystem::path> roots{config.models_dir};
-    if (config.models_dir == "/app/models") {
-        roots.emplace_back("models");
-        roots.emplace_back("../../models");
-    }
-    for (const auto & root : roots) {
-        const std::vector<std::filesystem::path> dirs{root, root / "Qwen3-TTS-0.6B-GGUF"};
-        for (const auto & dir : dirs) {
-            const auto talker = dir / talker_name;
-            const auto codec = dir / codec_name;
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(talker, ec) && !ec &&
-                std::filesystem::is_regular_file(codec, ec) && !ec) {
-                config.talker = talker.string();
-                config.codec = codec.string();
-                std::cerr << "sura-server selected a compatible local model pair\n";
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 struct SharedServer {
     NativeRuntime runtime;
-    struct VoiceProfile {
-        std::string wav_path;
-        std::string persona_id;
-        std::string profile_id;
-        std::vector<float> audio;
-        std::string transcript;
-        VoiceConditioning conditioning;
-    };
     std::map<std::string, std::map<std::string, std::shared_ptr<VoiceProfile>>> personas;
     std::set<std::string> emotion_catalog;
     mutable std::mutex assets_mutex;
@@ -529,7 +437,7 @@ struct TurnWork {
     struct Input {
         enum class Kind { text, profile, silence } kind = Kind::text;
         std::string text;
-        std::shared_ptr<const SharedServer::VoiceProfile> voice;
+        std::shared_ptr<const VoiceProfile> voice;
         std::string persona_id;
         std::string emotion_id;
         std::uint32_t duration_ms = 0;
@@ -538,7 +446,7 @@ struct TurnWork {
     explicit TurnWork(std::string value) : id(std::move(value)) {}
     std::string id;
     DeliveryMode delivery_mode = DeliveryMode::dialogue;
-    std::shared_ptr<const SharedServer::VoiceProfile> voice;
+    std::shared_ptr<const VoiceProfile> voice;
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<Input> input;
@@ -548,340 +456,6 @@ struct TurnWork {
     std::atomic<bool> cancel{false};
     std::atomic<bool> output_backpressure{false};
 };
-
-std::string read_transcript(const std::filesystem::path & path) {
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec) || ec) return {};
-    const auto size = std::filesystem::file_size(path, ec);
-    if (ec || size > 16 * 1024) throw std::runtime_error("persona transcript exceeds 16 KiB");
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot read persona transcript");
-    return std::string(std::istreambuf_iterator<char>(file), {});
-}
-
-std::set<std::string> read_emotion_catalog(const std::filesystem::path & path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("persona catalog is unavailable");
-    const std::string data(std::istreambuf_iterator<char>(file), {});
-    const auto parsed = boost::json::parse(data);
-    if (!parsed.is_object()) throw std::runtime_error("persona catalog must be a JSON object");
-    const auto & object = parsed.as_object();
-    const auto emotions_it = object.find("emotion_ids");
-    if (emotions_it == object.end() || !emotions_it->value().is_array())
-        throw std::runtime_error("persona catalog is missing emotion_ids");
-    std::set<std::string> emotions;
-    for (const auto & item : emotions_it->value().as_array()) {
-        if (!item.is_string() || item.as_string().empty() ||
-            !emotions.emplace(item.as_string().c_str()).second)
-            throw std::runtime_error("persona catalog has invalid emotion_ids");
-    }
-    if (emotions.find("neutral") == emotions.end())
-        throw std::runtime_error("persona catalog must include neutral");
-    return emotions;
-}
-
-std::map<std::string, std::string> read_reference_texts(const std::filesystem::path & path) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec) || ec) return {};
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot read persona reference_texts.json");
-    const std::string data(std::istreambuf_iterator<char>(file), {});
-    const auto parsed = boost::json::parse(data);
-    if (!parsed.is_object()) throw std::runtime_error("reference_texts.json must be a JSON object");
-    std::map<std::string, std::string> result;
-    for (const auto & item : parsed.as_object()) {
-        if (!item.value().is_string())
-            throw std::runtime_error("reference_texts.json values must be strings");
-        const auto text = item.value().as_string();
-        if (text.size() > 16 * 1024)
-            throw std::runtime_error("persona transcript exceeds 16 KiB");
-        result.emplace(item.key_c_str(), std::string(text.data(), text.size()));
-    }
-    return result;
-}
-
-std::string profile_transcript(const std::filesystem::path & wav,
-                               const std::map<std::string, std::string> & manifest) {
-    const auto id = wav.stem().string();
-    const auto found = manifest.find(id);
-    if (found != manifest.end()) return found->second;
-    auto text_path = wav;
-    text_path.replace_extension(".txt");
-    return read_transcript(text_path);
-}
-
-struct FileSignature { std::string path; std::uintmax_t size; std::int64_t mtime_ns; };
-
-FileSignature file_signature(const std::filesystem::path & source) {
-    const auto path = std::filesystem::canonical(source);
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) throw std::runtime_error("cannot stat asset for cache key");
-    return {path.string(), static_cast<std::uintmax_t>(st.st_size),
-            static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec};
-}
-
-std::string python_json_string(const std::string & input) {
-    std::ostringstream out;
-    out << '"';
-    for (std::size_t i = 0; i < input.size();) {
-        const auto c = static_cast<unsigned char>(input[i]);
-        if (c == '"' || c == '\\') { out << '\\' << static_cast<char>(c); ++i; }
-        else if (c < 0x20) {
-            static constexpr char hex[] = "0123456789abcdef";
-            out << "\\u00" << hex[c >> 4] << hex[c & 15]; ++i;
-        } else if (c < 0x80) { out << static_cast<char>(c); ++i; }
-        else {
-            std::uint32_t cp = c & (c < 0xe0 ? 0x1f : c < 0xf0 ? 0x0f : 0x07);
-            const std::size_t count = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-            if (i + count > input.size()) throw std::runtime_error("invalid UTF-8 path");
-            for (std::size_t j = 1; j < count; ++j)
-                cp = (cp << 6) | (static_cast<unsigned char>(input[i+j]) & 0x3f);
-            auto emit16 = [&out](std::uint16_t x) {
-                static constexpr char h[] = "0123456789abcdef";
-                out << "\\u" << h[(x >> 12) & 15] << h[(x >> 8) & 15]
-                    << h[(x >> 4) & 15] << h[x & 15];
-            };
-            if (cp <= 0xffff) emit16(static_cast<std::uint16_t>(cp));
-            else { cp -= 0x10000; emit16(static_cast<std::uint16_t>(0xd800 + (cp >> 10)));
-                   emit16(static_cast<std::uint16_t>(0xdc00 + (cp & 0x3ff))); }
-            i += count;
-        }
-    }
-    out << '"';
-    return out.str();
-}
-
-std::string signature_json(const FileSignature & s) {
-    return "{\"mtime_ns\":" + std::to_string(s.mtime_ns) + ",\"path\":" +
-           python_json_string(s.path) + ",\"size\":" + std::to_string(s.size) + "}";
-}
-
-std::string sha256_file(const std::filesystem::path & path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read asset for cache key");
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
-    return detail::sha256(bytes.data(), bytes.size());
-}
-
-std::string conditioning_key(const std::string & profile_path, const std::string & talker,
-                            const std::string & codec, const std::string & runtime_version,
-                            int num_codebooks) {
-    const auto profile = file_signature(profile_path);
-    const auto talker_sig = file_signature(talker);
-    const auto codec_sig = file_signature(codec);
-    const auto audio_hash = sha256_file(profile.path);
-    const std::string identity = "{\"audio_sha256\":" + python_json_string(audio_hash) +
-        ",\"cache_version\":1,\"codec\":" + signature_json(codec_sig) +
-        ",\"num_codebooks\":" + std::to_string(num_codebooks) +
-        ",\"profile\":" + signature_json(profile) +
-        ",\"runtime_version\":" + python_json_string(runtime_version) +
-        ",\"talker\":" + signature_json(talker_sig) + "}";
-    return detail::sha256(reinterpret_cast<const std::uint8_t *>(identity.data()), identity.size());
-}
-
-std::vector<std::uint8_t> pack_rvq(const std::vector<std::int32_t> & codes) {
-    constexpr int bits = 11;
-    std::vector<std::uint8_t> out((codes.size() * bits + 7) / 8, 0);
-    std::uint64_t acc = 0;
-    int acc_bits = 0;
-    std::size_t pos = 0;
-    for (const auto code : codes) {
-        if (code < 0 || code >= 2048) throw std::runtime_error("invalid RVQ code for cache");
-        acc |= static_cast<std::uint64_t>(code) << acc_bits;
-        acc_bits += bits;
-        while (acc_bits >= 8) { out[pos++] = static_cast<std::uint8_t>(acc); acc >>= 8; acc_bits -= 8; }
-    }
-    if (acc_bits) out[pos] = static_cast<std::uint8_t>(acc);
-    return out;
-}
-
-bool load_conditioning_cache(const std::filesystem::path & dir, const std::string & key,
-                             int expected_codebooks, VoiceConditioning & value) {
-    const auto stem = dir / key;
-    const auto spk = stem.string() + ".spk";
-    const auto rvq = stem.string() + ".rvq";
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(spk, ec) || ec ||
-        !std::filesystem::is_regular_file(rvq, ec) || ec) return false;
-    const auto spk_size = std::filesystem::file_size(spk, ec);
-    if (ec || spk_size != 1024 * sizeof(float)) return false;
-    std::ifstream speaker(spk, std::ios::binary);
-    value.speaker_embedding.resize(1024);
-    speaker.read(reinterpret_cast<char *>(value.speaker_embedding.data()), 1024 * sizeof(float));
-    if (!speaker || std::any_of(value.speaker_embedding.begin(), value.speaker_embedding.end(),
-                                [](float x) { return !std::isfinite(x); })) { value = {}; return false; }
-    const auto size = std::filesystem::file_size(rvq, ec);
-    if (ec || size == 0 || size > 1024 * 1024) { value = {}; return false; }
-    std::ifstream codes_file(rvq, std::ios::binary);
-    std::vector<std::uint8_t> packed((std::istreambuf_iterator<char>(codes_file)), {});
-    const std::size_t n_codes = packed.size() * 8 / 11;
-    if (expected_codebooks <= 0 || n_codes == 0 || n_codes % expected_codebooks != 0 ||
-        (n_codes + 10000ULL * expected_codebooks < n_codes) ||
-        n_codes / expected_codebooks > 10000 || (n_codes * 11 + 7) / 8 != packed.size()) {
-        value = {}; return false;
-    }
-    value.codes.resize(n_codes);
-    std::uint64_t acc = 0;
-    int acc_bits = 0;
-    std::size_t pos = 0;
-    for (std::size_t i = 0; i < n_codes; ++i) {
-        while (acc_bits < 11 && pos < packed.size()) { acc |= std::uint64_t(packed[pos++]) << acc_bits; acc_bits += 8; }
-        value.codes[i] = static_cast<std::int32_t>(acc & 2047); acc >>= 11; acc_bits -= 11;
-    }
-    value.codebooks = expected_codebooks;
-    value.frames = static_cast<int>(n_codes / expected_codebooks);
-    return true;
-}
-
-void save_conditioning_cache(const std::filesystem::path & dir, const std::string & key,
-                             const std::string & persona_id, const std::string & profile_id,
-                             const std::string & wav_path, const VoiceConditioning & value) {
-    std::filesystem::create_directories(dir);
-    std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
-                                 std::filesystem::perm_options::replace);
-    const auto packed = pack_rvq(value.codes);
-    const auto suffix = ".tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    const auto stem = dir / key;
-    auto write_bytes = [](const std::filesystem::path & path, const void * data, std::size_t size) {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out) throw std::runtime_error("cannot create voice cache file");
-        out.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-        out.close();
-        if (!out) throw std::runtime_error("cannot write voice cache file");
-        std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                                     std::filesystem::perm_options::replace);
-    };
-    const auto spk_tmp = stem.string() + ".spk" + suffix;
-    const auto rvq_tmp = stem.string() + ".rvq" + suffix;
-    const auto json_tmp = stem.string() + ".json" + suffix;
-    write_bytes(spk_tmp, value.speaker_embedding.data(), value.speaker_embedding.size() * sizeof(float));
-    write_bytes(rvq_tmp, packed.data(), packed.size());
-    boost::json::object metadata{{"persona_id", persona_id}, {"emotion_id", profile_id},
-                                 {"reference_wav", std::filesystem::canonical(wav_path).string()},
-                                 {"cache_key", key}};
-    const auto metadata_text = boost::json::serialize(metadata) + "\n";
-    write_bytes(json_tmp, metadata_text.data(), metadata_text.size());
-    std::filesystem::rename(spk_tmp, stem.string() + ".spk");
-    std::filesystem::rename(rvq_tmp, stem.string() + ".rvq");
-    std::filesystem::rename(json_tmp, stem.string() + ".json");
-}
-
-struct Outgoing {
-    std::string turn_id;
-    bool binary = false;
-    std::vector<std::uint8_t> payload;
-    std::size_t audio_bytes = 0;
-    std::size_t control_bytes = 0;
-};
-
-std::vector<float> read_reference_wav(const std::string & path) {
-    std::error_code size_error;
-    const auto file_size = std::filesystem::file_size(path, size_error);
-    if (size_error || file_size > 20 * 1024 * 1024) {
-        throw std::runtime_error("reference WAV is unavailable or exceeds the 20 MiB limit");
-    }
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot open reference WAV");
-    std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(file)), {});
-    if (data.size() < 44 || std::string(data.begin(), data.begin() + 4) != "RIFF" ||
-        std::string(data.begin() + 8, data.begin() + 12) != "WAVE") {
-        throw std::runtime_error("reference must be a RIFF/WAVE PCM16 file");
-    }
-    auto u16 = [&data](std::size_t i) -> std::uint16_t {
-        if (i + 2 > data.size()) throw std::runtime_error("truncated WAV header");
-        return static_cast<std::uint16_t>(data[i] | (std::uint16_t(data[i + 1]) << 8));
-    };
-    auto u32 = [&data](std::size_t i) -> std::uint32_t {
-        if (i + 4 > data.size()) throw std::runtime_error("truncated WAV header");
-        return std::uint32_t(data[i]) | (std::uint32_t(data[i + 1]) << 8) |
-               (std::uint32_t(data[i + 2]) << 16) | (std::uint32_t(data[i + 3]) << 24);
-    };
-    std::uint16_t format = 0, channels = 0, bits = 0;
-    std::uint32_t rate = 0;
-    std::size_t pcm_offset = 0, pcm_size = 0;
-    for (std::size_t pos = 12; pos + 8 <= data.size();) {
-        const std::string chunk(data.begin() + pos, data.begin() + pos + 4);
-        const std::size_t size = u32(pos + 4);
-        const std::size_t start = pos + 8;
-        if (size > data.size() - start) throw std::runtime_error("truncated WAV chunk");
-        if (chunk == "fmt ") {
-            if (size < 16) throw std::runtime_error("invalid WAV format chunk");
-            format = u16(start);
-            channels = u16(start + 2);
-            rate = u32(start + 4);
-            bits = u16(start + 14);
-        } else if (chunk == "data") {
-            pcm_offset = start;
-            pcm_size = size;
-        }
-        pos = start + size + (size & 1U);
-    }
-    if (format != 1 || channels != 1 || rate != 24000 || bits != 16 || pcm_size < 2 || (pcm_size & 1U)) {
-        throw std::runtime_error("reference WAV must be mono, 24 kHz, signed PCM16 little-endian");
-    }
-    std::vector<float> samples(pcm_size / 2);
-    for (std::size_t i = 0; i < samples.size(); ++i) {
-        const std::int16_t sample = static_cast<std::int16_t>(u16(pcm_offset + i * 2));
-        samples[i] = static_cast<float>(sample) / 32768.0f;
-    }
-    return samples;
-}
-
-using PersonaMap = std::map<std::string,
-    std::map<std::string, std::shared_ptr<SharedServer::VoiceProfile>>>;
-
-struct PersonaAssets {
-    PersonaMap personas;
-    std::set<std::string> emotion_catalog;
-};
-
-PersonaAssets discover_persona_assets(const std::filesystem::path & root,
-                                      const std::string & default_persona_id,
-                                      const std::string & reference_wav_override) {
-    PersonaAssets assets;
-    std::error_code ec;
-    if (std::filesystem::is_directory(root, ec) && !ec) {
-        assets.emotion_catalog = read_emotion_catalog(root / "catalog.json");
-        for (const auto & persona_entry : std::filesystem::directory_iterator(root)) {
-            if (!persona_entry.is_directory()) continue;
-            const auto persona_id = persona_entry.path().filename().string();
-            auto & profiles = assets.personas[persona_id];
-            const auto reference_texts = read_reference_texts(persona_entry.path() / "reference_texts.json");
-            for (const auto & profile_entry : std::filesystem::directory_iterator(persona_entry.path())) {
-                if (!profile_entry.is_regular_file() || profile_entry.path().extension() != ".wav") continue;
-                const auto profile_id = profile_entry.path().stem().string();
-                if (assets.emotion_catalog.find(profile_id) == assets.emotion_catalog.end())
-                    throw std::runtime_error("persona WAV uses an emotion absent from catalog.json");
-                auto profile = std::make_shared<SharedServer::VoiceProfile>();
-                profile->wav_path = std::filesystem::canonical(profile_entry.path()).string();
-                profile->persona_id = persona_id;
-                profile->profile_id = profile_id;
-                profile->audio = read_reference_wav(profile->wav_path);
-                profile->transcript = profile_transcript(profile_entry.path(), reference_texts);
-                profiles.emplace(profile_id, std::move(profile));
-            }
-            if (profiles.find("neutral") == profiles.end())
-                throw std::runtime_error("persona is missing required neutral.wav");
-        }
-    } else {
-        assets.emotion_catalog.insert("neutral");
-    }
-    if (!reference_wav_override.empty()) {
-        auto profile = std::make_shared<SharedServer::VoiceProfile>();
-        profile->wav_path = std::filesystem::canonical(reference_wav_override).string();
-        profile->persona_id = default_persona_id;
-        profile->profile_id = "neutral";
-        profile->audio = read_reference_wav(profile->wav_path);
-        const auto wav = std::filesystem::path(reference_wav_override);
-        const auto manifest = read_reference_texts(wav.parent_path() / "reference_texts.json");
-        profile->transcript = profile_transcript(wav, manifest);
-        assets.personas[default_persona_id]["neutral"] = std::move(profile);
-    }
-    const auto fallback = assets.personas.find(default_persona_id);
-    if (fallback == assets.personas.end() || fallback->second.find("neutral") == fallback->second.end())
-        throw std::runtime_error("default persona requires neutral.wav");
-    return assets;
-}
 
 void refresh_persona_cache(SharedServer * server, std::string job_id) noexcept {
     try {
@@ -1389,7 +963,7 @@ private:
                 }
                 profile_id = std::string(e->value().as_string().data(), e->value().as_string().size());
             }
-            std::shared_ptr<SharedServer::VoiceProfile> selected_profile;
+            std::shared_ptr<VoiceProfile> selected_profile;
             bool unknown_emotion = false;
             bool unknown_persona = false;
             bool used_fallback = false;
@@ -1489,7 +1063,7 @@ private:
             const auto & emotion_json = emotion_it->value().as_string();
             const std::string persona_id(persona_json.data(), persona_json.size());
             const std::string emotion_id(emotion_json.data(), emotion_json.size());
-            std::shared_ptr<SharedServer::VoiceProfile> selected_profile;
+            std::shared_ptr<VoiceProfile> selected_profile;
             bool unknown_persona = false;
             bool unknown_profile = false;
             {
@@ -1685,13 +1259,13 @@ private:
             if (task->cancel.load(std::memory_order_relaxed)) return false;
             debug_add_audio(*self->server_, task->id, count);
             const auto pcm_bytes = static_cast<std::size_t>(std::max(count, 0)) * 2;
-            const auto queued_bytes = 11 + task->id.size() + pcm_bytes;
+            const auto queued_bytes = kAudioHeaderBytes + task->id.size() + pcm_bytes;
             if (task->delivery_mode == TurnWork::DeliveryMode::dialogue) {
                 if (dialogue_segment_bytes + queued_bytes > kMaxDialogueSegmentBytes) {
                     task->output_backpressure.store(true, std::memory_order_relaxed);
                     return false;
                 }
-                auto frame = self->make_audio_frame(task->id, sequence++, samples, count);
+                auto frame = make_audio_frame(task->id, sequence++, samples, count);
                 frame.audio_bytes = queued_bytes;
                 dialogue_segment_bytes += queued_bytes;
                 dialogue_segment.push_back(std::move(frame));
@@ -1702,7 +1276,7 @@ private:
                 return false;
             }
             try {
-                auto frame = self->make_audio_frame(task->id, sequence++, samples, count);
+                auto frame = make_audio_frame(task->id, sequence++, samples, count);
                 frame.audio_bytes = queued_bytes;
                 net::post(self->strand_, [self, task, frame = std::move(frame)]() mutable {
                     if (!self->connected_ || task->cancel.load(std::memory_order_relaxed)) {
@@ -1821,28 +1395,6 @@ private:
         net::post(strand_, [self, task, status, failure = std::move(failure)]() mutable {
             self->worker_finished(task, status, std::move(failure));
         });
-    }
-
-    Outgoing make_audio_frame(const std::string & id, std::uint32_t sequence,
-                              const float * samples, int count) {
-        Outgoing frame;
-        frame.turn_id = id;
-        frame.binary = true;
-        frame.audio_bytes = static_cast<std::size_t>(std::max(count, 0)) * 2;
-        frame.payload.reserve(11 + id.size() + frame.audio_bytes);
-        frame.payload.insert(frame.payload.end(), {'S', 'U', 'R', 'A', 1,
-            static_cast<std::uint8_t>((id.size() >> 8) & 0xff), static_cast<std::uint8_t>(id.size() & 0xff),
-            static_cast<std::uint8_t>((sequence >> 24) & 0xff), static_cast<std::uint8_t>((sequence >> 16) & 0xff),
-            static_cast<std::uint8_t>((sequence >> 8) & 0xff), static_cast<std::uint8_t>(sequence & 0xff)});
-        frame.payload.insert(frame.payload.end(), id.begin(), id.end());
-        for (int i = 0; i < count; ++i) {
-            const float clipped = std::max(-1.0f, std::min(1.0f, samples[i]));
-            const auto pcm = static_cast<std::int16_t>(clipped < 0 ? clipped * 32768.0f : clipped * 32767.0f);
-            const auto bits = static_cast<std::uint16_t>(pcm);
-            frame.payload.push_back(static_cast<std::uint8_t>(bits & 0xff));
-            frame.payload.push_back(static_cast<std::uint8_t>((bits >> 8) & 0xff));
-        }
-        return frame;
     }
 
     bool reserve_audio(std::size_t bytes) {
@@ -2048,248 +1600,9 @@ private:
 } // namespace
 } // namespace sura_server
 
-namespace {
-
-void print_help() {
-    std::cout << "Usage: sura-server [--talker FILE --codec FILE] [--persona-wav FILE] [options]\n"
-              << "  --env-file FILE       load SURA_* defaults (default: .env if present)\n"
-              << "  --models-dir DIR      local model search path (default: /app/models)\n"
-              << "  --personas-dir DIR    persona catalog path (default: /app/personas)\n"
-              << "  --cache-dir DIR       persistent conditioning cache (default: cache/conditioning)\n"
-              << "  --persona-id ID       configured persona name (default: default)\n"
-              << "  --host ADDRESS        bind address (default: 127.0.0.1)\n"
-              << "  --port PORT           WebSocket port (default: 1129)\n"
-              << "  --backend cpu|blas    inference backend (default: SURA_BACKEND or cpu)\n"
-              << "  --execution-mode overlap|serialized (default: overlap)\n"
-              << "  --reference-conditioning speaker-only|icl (default: speaker-only)\n"
-              << "  --threads N           talker worker override (default: automatic)\n"
-              << "  --codec-threads N     codec worker override (default: automatic)\n"
-              << "  --stream-frames N     streaming width 1, 2, 4, or 8 (default: 8)\n"
-              << "  --max-audio-queue-bytes N maximum queued audio payload (default: 1048576)\n"
-              << "  --websocket-idle-timeout-seconds N (default: 300, 0 disables)\n"
-              << "  --generate-api-key   generate and print a random API key for this process\n"
-              << "  --help                show this help\n";
-}
-
-unsigned parse_unsigned(const std::string & value, const char * option) {
-    std::size_t parsed = 0;
-    const auto result = std::stoul(value, &parsed);
-    if (parsed != value.size() || result > std::numeric_limits<unsigned>::max())
-        throw std::runtime_error(std::string("invalid value for ") + option);
-    return static_cast<unsigned>(result);
-}
-
-std::string absolute_config_path(const std::string & value) {
-    if (value.empty()) return {};
-    return std::filesystem::absolute(value).lexically_normal().string();
-}
-
-std::string trim_config_value(std::string value) {
-    const auto first = value.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) return {};
-    const auto last = value.find_last_not_of(" \t\r\n");
-    return value.substr(first, last - first + 1);
-}
-
-void load_environment_file(const std::string & path) {
-    std::ifstream input(path);
-    if (!input) throw std::runtime_error("cannot open environment file: " + path);
-    static const std::set<std::string> supported{
-        "SURA_TALKER", "SURA_CODEC", "SURA_MODELS_DIR", "SURA_PERSONAS_DIR",
-        "SURA_CACHE_DIR", "SURA_PERSONA_WAV", "SURA_PERSONA_ID", "SURA_HOST",
-        "SURA_PORT", "SURA_BACKEND", "SURA_REFERENCE_CONDITIONING", "SURA_THREADS",
-        "SURA_CODEC_THREADS", "SURA_STREAM_FRAMES", "SURA_MAX_AUDIO_QUEUE_BYTES",
-        "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS", "SURA_API_KEY", "SURA_EXECUTION_MODE"};
-    std::string line;
-    std::size_t line_number = 0;
-    while (std::getline(input, line)) {
-        ++line_number;
-        line = trim_config_value(std::move(line));
-        if (line.empty() || line[0] == '#') continue;
-        if (line.compare(0, 7, "export ") == 0) line = trim_config_value(line.substr(7));
-        const auto equals = line.find('=');
-        if (equals == std::string::npos)
-            throw std::runtime_error("invalid environment file line " + std::to_string(line_number));
-        const auto key = trim_config_value(line.substr(0, equals));
-        auto value = trim_config_value(line.substr(equals + 1));
-        if (supported.find(key) == supported.end())
-            throw std::runtime_error("unsupported environment variable in " + path + ": " + key);
-        if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
-                                  (value.front() == '\'' && value.back() == '\'')))
-            value = value.substr(1, value.size() - 2);
-        if (std::getenv(key.c_str()) != nullptr) continue; // OS environment takes precedence.
-#if defined(_WIN32)
-        if (_putenv_s(key.c_str(), value.c_str()) != 0)
-            throw std::runtime_error("could not set environment variable: " + key);
-#else
-        if (setenv(key.c_str(), value.c_str(), 0) != 0)
-            throw std::runtime_error("could not set environment variable: " + key);
-#endif
-    }
-}
-
-std::string environment_value(const char * name, const std::string & fallback) {
-    const char * value = std::getenv(name);
-    return value == nullptr || *value == '\0' ? fallback : std::string(value);
-}
-
-sura_server::ServerConfig parse_args(int argc, char ** argv) {
-    std::string env_file;
-    bool explicit_env_file = false;
-    bool help_requested = false;
-    bool generate_api_key = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::string(argv[i]) == "--help") help_requested = true;
-        if (std::string(argv[i]) == "--generate-api-key") generate_api_key = true;
-        if (std::string(argv[i]) == "--env-file") {
-            if (i + 1 >= argc) throw std::runtime_error("missing value for --env-file");
-            if (explicit_env_file) throw std::runtime_error("--env-file may be specified only once");
-            env_file = argv[++i];
-            explicit_env_file = true;
-        }
-    }
-    if (!help_requested && !explicit_env_file) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(".env", ec) && !ec) env_file = ".env";
-    }
-    if (!help_requested && !env_file.empty()) load_environment_file(env_file);
-
-    sura_server::ServerConfig config;
-    config.api_key = environment_value("SURA_API_KEY", "");
-    if (generate_api_key) {
-        std::random_device random;
-        static constexpr char hex[] = "0123456789abcdef";
-        config.api_key.clear();
-        std::uniform_int_distribution<unsigned> byte_distribution(0, 255);
-        for (int i = 0; i < 32; ++i) {
-            const auto byte = static_cast<unsigned char>(byte_distribution(random));
-            config.api_key.push_back(hex[byte >> 4]);
-            config.api_key.push_back(hex[byte & 15]);
-        }
-        if (setenv("SURA_API_KEY", config.api_key.c_str(), 1) != 0)
-            throw std::runtime_error("could not set SURA_API_KEY for this process");
-        std::cerr << "SURA_API_KEY=" << config.api_key << "\n";
-    }
-    config.runtime = sura_server::RuntimeConfig::from_environment();
-    config.talker = environment_value("SURA_TALKER", config.talker);
-    config.codec = environment_value("SURA_CODEC", config.codec);
-    config.models_dir = environment_value("SURA_MODELS_DIR", config.models_dir);
-    config.personas_dir = environment_value("SURA_PERSONAS_DIR", config.personas_dir);
-    config.cache_dir = environment_value("SURA_CACHE_DIR", config.cache_dir);
-    config.reference_wav = environment_value("SURA_PERSONA_WAV", config.reference_wav);
-    config.persona_id = environment_value("SURA_PERSONA_ID", config.persona_id);
-    config.bind_address = environment_value("SURA_HOST", config.bind_address);
-    auto apply_unsigned = [](const char * name, const char * option, unsigned maximum,
-                             unsigned fallback) {
-        const char * raw = std::getenv(name);
-        if (raw == nullptr || *raw == '\0') return fallback;
-        const auto value = parse_unsigned(raw, option);
-        if (value > maximum) throw std::runtime_error(std::string(option) + " is out of range");
-        return value;
-    };
-    config.port = static_cast<unsigned short>(apply_unsigned("SURA_PORT", "SURA_PORT", 65535, config.port));
-    if (config.port == 0) throw std::runtime_error("SURA_PORT must be 1..65535");
-    config.cpu_threads = static_cast<int>(apply_unsigned("SURA_THREADS", "SURA_THREADS",
-        static_cast<unsigned>(std::numeric_limits<int>::max()), config.cpu_threads));
-    config.codec_threads = static_cast<int>(apply_unsigned("SURA_CODEC_THREADS", "SURA_CODEC_THREADS",
-        static_cast<unsigned>(std::numeric_limits<int>::max()), config.codec_threads));
-    config.stream_frames = static_cast<int>(apply_unsigned("SURA_STREAM_FRAMES", "SURA_STREAM_FRAMES", 8,
-        config.stream_frames));
-    const char * stream_frames_env = std::getenv("SURA_STREAM_FRAMES");
-    if (stream_frames_env != nullptr && *stream_frames_env != '\0' && config.stream_frames != 1 &&
-        config.stream_frames != 2 && config.stream_frames != 4 && config.stream_frames != 8)
-        throw std::runtime_error("SURA_STREAM_FRAMES must be 1, 2, 4, or 8");
-    config.max_queued_audio_bytes = apply_unsigned("SURA_MAX_AUDIO_QUEUE_BYTES",
-        "SURA_MAX_AUDIO_QUEUE_BYTES", 64 * 1024 * 1024, config.max_queued_audio_bytes);
-    if (config.max_queued_audio_bytes < 64 * 1024)
-        throw std::runtime_error("SURA_MAX_AUDIO_QUEUE_BYTES must be between 65536 and 67108864");
-    config.websocket_idle_timeout_seconds = apply_unsigned("SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS",
-        "SURA_WEBSOCKET_IDLE_TIMEOUT_SECONDS", 86400, config.websocket_idle_timeout_seconds);
-    if (const auto backend = environment_value("SURA_BACKEND", ""); !backend.empty()) {
-        if (backend == "cpu") config.runtime.backend = sura_server::Backend::cpu;
-        else if (backend == "blas") config.runtime.backend = sura_server::Backend::blas;
-        else throw std::runtime_error("SURA_BACKEND must be cpu or blas");
-    }
-    const auto conditioning = environment_value("SURA_REFERENCE_CONDITIONING", "speaker-only");
-    if (conditioning == "speaker-only")
-        config.runtime.reference_conditioning = sura_server::ReferenceConditioning::speaker_only;
-    else if (conditioning == "icl")
-        config.runtime.reference_conditioning = sura_server::ReferenceConditioning::icl;
-    else throw std::runtime_error("SURA_REFERENCE_CONDITIONING must be speaker-only or icl");
-    for (int i = 1; i < argc; ++i) {
-        const std::string option = argv[i];
-        if (option == "--help") {
-            print_help();
-            std::exit(0);
-        }
-        if (option == "--env-file") {
-            ++i; // Loaded in the pre-pass so CLI options can override it.
-            continue;
-        }
-        if (i + 1 >= argc) throw std::runtime_error("missing value for " + option);
-        const std::string value = argv[++i];
-        if (option == "--talker") config.talker = value;
-        else if (option == "--codec") config.codec = value;
-        else if (option == "--models-dir") config.models_dir = value;
-        else if (option == "--personas-dir") config.personas_dir = value;
-        else if (option == "--cache-dir") config.cache_dir = value;
-        else if (option == "--persona-wav") config.reference_wav = value;
-        else if (option == "--persona-id") config.persona_id = value;
-        else if (option == "--host") config.bind_address = value;
-        else if (option == "--port") {
-            const auto port = parse_unsigned(value, "--port");
-            if (port == 0 || port > 65535) throw std::runtime_error("--port must be 1..65535");
-            config.port = static_cast<unsigned short>(port);
-        } else if (option == "--threads" || option == "--codec-threads") {
-            const auto count = parse_unsigned(value, option.c_str());
-            if (count > static_cast<unsigned>(std::numeric_limits<int>::max()))
-                throw std::runtime_error("worker count is too large");
-            if (option == "--threads") config.cpu_threads = static_cast<int>(count);
-            else config.codec_threads = static_cast<int>(count);
-        }
-        else if (option == "--stream-frames") {
-            const auto width = parse_unsigned(value, "--stream-frames");
-            if (width != 1 && width != 2 && width != 4 && width != 8)
-                throw std::runtime_error("--stream-frames must be 1, 2, 4, or 8");
-            config.stream_frames = static_cast<int>(width);
-        } else if (option == "--max-audio-queue-bytes") {
-            const auto bytes = parse_unsigned(value, "--max-audio-queue-bytes");
-            if (bytes < 64 * 1024 || bytes > 64 * 1024 * 1024)
-                throw std::runtime_error("--max-audio-queue-bytes must be between 65536 and 67108864");
-            config.max_queued_audio_bytes = bytes;
-        } else if (option == "--websocket-idle-timeout-seconds") {
-            const auto seconds = parse_unsigned(value, "--websocket-idle-timeout-seconds");
-            if (seconds > 86400)
-                throw std::runtime_error("--websocket-idle-timeout-seconds must be between 0 and 86400");
-            config.websocket_idle_timeout_seconds = seconds;
-        } else if (option == "--backend") {
-            if (value == "cpu") config.runtime.backend = sura_server::Backend::cpu;
-            else if (value == "blas") config.runtime.backend = sura_server::Backend::blas;
-            else throw std::runtime_error("--backend must be cpu or blas");
-        } else if (option == "--execution-mode") {
-            if (value == "overlap") config.runtime.execution_mode = sura_server::ExecutionMode::overlap;
-            else if (value == "serialized") config.runtime.execution_mode = sura_server::ExecutionMode::serialized;
-            else throw std::runtime_error("--execution-mode must be overlap or serialized");
-        } else if (option == "--reference-conditioning") {
-            if (value == "speaker-only")
-                config.runtime.reference_conditioning = sura_server::ReferenceConditioning::speaker_only;
-            else if (value == "icl")
-                config.runtime.reference_conditioning = sura_server::ReferenceConditioning::icl;
-            else throw std::runtime_error("--reference-conditioning must be speaker-only or icl");
-        } else throw std::runtime_error("unknown option: " + option);
-    }
-    if (config.talker.empty() != config.codec.empty())
-        throw std::runtime_error("--talker and --codec must be provided together");
-    if (config.talker.empty()) sura_server::resolve_default_model_pair(config);
-    if (config.persona_id.empty()) throw std::runtime_error("--persona-id must not be empty");
-    return config;
-}
-
-} // namespace
-
 int main(int argc, char ** argv) {
     try {
-        auto config = parse_args(argc, argv);
+        auto config = sura_server::parse_args(argc, argv);
         auto server = std::make_shared<sura_server::SharedServer>();
         server->default_persona_id = config.persona_id;
         server->max_queued_audio_bytes = config.max_queued_audio_bytes;
@@ -2307,9 +1620,9 @@ int main(int argc, char ** argv) {
         server->stream_frames = config.stream_frames;
         server->cache_dir = config.cache_dir;
         server->reference_wav_override = config.reference_wav;
-        server->models_search_directory = absolute_config_path(config.models_dir);
-        server->talker_path = absolute_config_path(config.talker);
-        server->codec_path = absolute_config_path(config.codec);
+        server->models_search_directory = sura_server::absolute_config_path(config.models_dir);
+        server->talker_path = sura_server::absolute_config_path(config.talker);
+        server->codec_path = sura_server::absolute_config_path(config.codec);
         std::filesystem::path persona_root(config.personas_dir);
         std::error_code persona_ec;
         if (!std::filesystem::is_directory(persona_root, persona_ec) &&
@@ -2317,7 +1630,7 @@ int main(int argc, char ** argv) {
             persona_root = "personas";
             if (!std::filesystem::is_directory(persona_root, persona_ec)) persona_root = "../personas";
         }
-        server->personas_directory = absolute_config_path(persona_root.string());
+        server->personas_directory = sura_server::absolute_config_path(persona_root.string());
         try {
             if (config.talker.empty() || config.codec.empty())
                 throw std::runtime_error("no local compatible model pair found; run the explicit model setup command");
