@@ -590,6 +590,10 @@ persona. Model weights are not included. The current archive is
 | `--uninstall --remove-personas` | Also request deletion of the configured persona directory. |
 | `--uninstall --yes` | Skip confirmation for requested data removal; use with care. |
 
+The launcher `--uninstall` command applies to per-user installs. For a Debian
+package, use `sudo apt remove sura-server` so the package manager removes the
+system files. User models, personas, configuration and cache remain.
+
 CLI setup values override environment, saved setup and default paths.
 The launcher exports resolved settings to its child process and saves them in
 `$XDG_CONFIG_HOME/sura-server/.env`, default `~/.config/sura-server/.env`.

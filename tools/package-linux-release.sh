@@ -37,11 +37,20 @@ fi
 mkdir -p -- "$output_dir"
 archive="$output_dir/sura-server-linux-x86_64-$version.tar.gz"
 checksum="$archive.sha256"
-[[ ! -e "$archive" && ! -e "$checksum" ]] || { echo "Refusing to overwrite release output." >&2; exit 2; }
+deb_version="${version#v}"
+deb_version="${deb_version//-/\~}"
+deb="$output_dir/sura-server_${deb_version}_amd64.deb"
+deb_checksum="$deb.sha256"
+[[ ! -e "$archive" && ! -e "$checksum" && ! -e "$deb" && ! -e "$deb_checksum" ]] || {
+  echo "Refusing to overwrite release output." >&2
+  exit 2
+}
 stage_root="$(mktemp -d "${TMPDIR:-/tmp}/sura-linux-release.XXXXXX")"
 archive_tmp="$output_dir/.$(basename -- "$archive").tmp.$$"
 checksum_tmp="$output_dir/.$(basename -- "$checksum").tmp.$$"
-trap 'rm -rf -- "$stage_root"; rm -f -- "$archive_tmp" "$checksum_tmp"' EXIT
+deb_tmp="$output_dir/.$(basename -- "$deb").tmp.$$.deb"
+deb_checksum_tmp="$output_dir/.$(basename -- "$deb_checksum").tmp.$$"
+trap 'rm -rf -- "$stage_root"; rm -f -- "$archive_tmp" "$checksum_tmp" "$deb_tmp" "$deb_checksum_tmp"' EXIT
 package_dir="$stage_root/sura-server-linux-x86_64-$version"
 mkdir -p -- "$package_dir/bin" "$package_dir/lib" "$package_dir/tools" "$package_dir/licenses"
 cp -- "$native" "$package_dir/bin/sura-server"
@@ -147,9 +156,69 @@ env -i HOME="$smoke_home" SHELL=/bin/bash PATH="$PATH" \
 env -i HOME="$smoke_home" LD_LIBRARY_PATH="$smoke_home/.local/lib/sura-server/lib" \
   "$smoke_home/.local/bin/sura-server" --help >/dev/null
 [[ -f "$smoke_home/personas/catalog.json" && -f "$smoke_home/personas/default/neutral.wav" ]]
+deb_root="$stage_root/deb-root"
+mkdir -p -- "$deb_root/DEBIAN" "$deb_root/usr/lib/sura-server" "$deb_root/usr/bin" \
+  "$deb_root/usr/share/doc/sura-server/licenses"
+cp -a -- "$package_dir/." "$deb_root/usr/lib/sura-server/"
+touch "$deb_root/usr/lib/sura-server/.sura-server-deb"
+cp -- "$package_dir/INSTALL.txt" "$deb_root/usr/share/doc/sura-server/"
+cp -a -- "$package_dir/licenses/." "$deb_root/usr/share/doc/sura-server/licenses/"
+cat > "$deb_root/usr/share/doc/sura-server/README.Debian" <<EOF
+Install this package on Ubuntu 24.04 x86_64 or compatible systems:
+  sudo apt install ./$(basename -- "$deb")
+
+The bundled default persona works offline. Model weights are not included.
+Run 'sura-server --download-models' to explicitly get the pinned default pair.
+Uninstall with 'sudo apt remove sura-server'. This keeps user configuration,
+cache, models and personas. The --uninstall launcher command directs Debian
+package users to apt so dpkg can maintain package state.
+EOF
+ln -s ../lib/sura-server/sura-server "$deb_root/usr/bin/sura-server"
+cat > "$deb_root/DEBIAN/control" <<EOF
+Package: sura-server
+Version: $deb_version
+Section: sound
+Priority: optional
+Architecture: amd64
+Maintainer: Sura Server maintainers <noreply@github.com>
+Depends: libc6 (>= 2.39), libstdc++6, libgcc-s1, bash, coreutils, util-linux, curl
+Description: CPU Qwen text-to-speech server
+ Standalone CPU server with WebSocket speech generation and local setup.
+EOF
+dpkg-deb --build --root-owner-group "$deb_root" "$deb_tmp" >/dev/null
+dpkg-deb --info "$deb_tmp" >/dev/null
+deb_check="$stage_root/deb-check"
+mkdir -p -- "$deb_check"
+dpkg-deb --extract "$deb_tmp" "$deb_check"
+[[ -f "$deb_check/usr/lib/sura-server/.sura-server-deb" &&
+   -L "$deb_check/usr/bin/sura-server" &&
+   -f "$deb_check/usr/share/doc/sura-server/INSTALL.txt" ]]
+LD_LIBRARY_PATH="$deb_check/usr/lib/sura-server/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$deb_check/usr/lib/sura-server/sura-server" --help >/dev/null
+deb_home="$stage_root/deb-home"
+deb_models="$stage_root/deb-models"
+mkdir -p -- "$deb_home" "$deb_models"
+printf GGUF > "$deb_models/qwen-talker-0.6b-base-Q4_K_M.gguf"
+printf GGUF > "$deb_models/qwen-tokenizer-12hz-Q4_K_M.gguf"
+env -i HOME="$deb_home" XDG_CONFIG_HOME="$deb_home/.config" \
+  SURA_MODELS_DIR="$deb_models" PATH="$PATH" \
+  "$deb_check/usr/bin/sura-server" --setup-only >/dev/null
+grep -Fq "SURA_PERSONAS_DIR=\"$deb_check/usr/lib/sura-server/personas\"" \
+  "$deb_home/.config/sura-server/.env"
+if deb_uninstall_output="$("$deb_check/usr/bin/sura-server" --uninstall 2>&1)"; then
+  echo "Debian package uninstall must use apt." >&2
+  exit 2
+fi
+grep -Fq 'sudo apt remove sura-server' <<< "$deb_uninstall_output"
 archive_hash="$(sha256sum "$archive_tmp" | awk '{print $1}')"
 printf '%s  %s\n' "$archive_hash" "$(basename -- "$archive")" > "$checksum_tmp"
+deb_hash="$(sha256sum "$deb_tmp" | awk '{print $1}')"
+printf '%s  %s\n' "$deb_hash" "$(basename -- "$deb")" > "$deb_checksum_tmp"
 mv -- "$archive_tmp" "$archive"
 mv -- "$checksum_tmp" "$checksum"
+mv -- "$deb_tmp" "$deb"
+mv -- "$deb_checksum_tmp" "$deb_checksum"
 echo "Created $archive"
 echo "Created $checksum"
+echo "Created $deb"
+echo "Created $deb_checksum"

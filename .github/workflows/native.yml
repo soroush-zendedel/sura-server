@@ -93,6 +93,7 @@ jobs:
           tools/package-linux-release.sh --version v0.0.0-ci \
             --build-dir build/release --output-dir build/dist
           (cd build/dist && sha256sum --check sura-server-linux-x86_64-v0.0.0-ci.tar.gz.sha256)
+          (cd build/dist && sha256sum --check sura-server_0.0.0~ci_amd64.deb.sha256)
 
   release-linux:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -126,6 +127,10 @@ jobs:
             --output-dir build/dist
           cd build/dist
           sha256sum --check "sura-server-linux-x86_64-$GITHUB_REF_NAME.tar.gz.sha256"
+          deb_version="${GITHUB_REF_NAME#v}"
+          deb_version="${deb_version//-/\~}"
+          sha256sum --check "sura-server_${deb_version}_amd64.deb.sha256"
+          dpkg-deb --info "sura-server_${deb_version}_amd64.deb"
           mkdir extracted
           tar -xzf "sura-server-linux-x86_64-$GITHUB_REF_NAME.tar.gz" -C extracted
           test -x "extracted/sura-server-linux-x86_64-$GITHUB_REF_NAME/install.sh"
@@ -138,6 +143,8 @@ jobs:
           notes_file="build/dist/release-notes.md"
           release_title="$tag"
           release_heading="Linux x86_64 binary preview"
+          deb_version="${tag#v}"
+          deb_version="${deb_version//-/\~}"
           prerelease=false
           if [[ "$tag" =~ -yalda([.-]|$) ]]; then
             release_title="yalda"
@@ -153,6 +160,8 @@ jobs:
 
           Extract the archive and run `./install.sh`. The installer puts the command in `~/.local/bin` and installs the default persona offline. Model weights are not included; `sura-server --download-models` explicitly downloads the pinned default pair.
 
+          Ubuntu 24.04 x86_64 users can install the `.deb` with `sudo apt install ./sura-server_VERSION_amd64.deb`. Debian package removal is `sudo apt remove sura-server`.
+
           Uninstall with `sura-server --uninstall`. This removes the program, setup and cache while keeping model and persona folders. Add `--remove-models` or `--remove-personas` to request deleting those folders; interactive use asks for confirmation.
 
           The archive is built and smoke-tested from the tagged source by GitHub Actions. Verify it with the attached SHA-256 file. See the repository README and Linux launcher guide for supported behavior and system requirements.
@@ -164,4 +173,6 @@ jobs:
           gh release create "$tag" \
             "build/dist/sura-server-linux-x86_64-$tag.tar.gz" \
             "build/dist/sura-server-linux-x86_64-$tag.tar.gz.sha256" \
+            "build/dist/sura-server_${deb_version}_amd64.deb" \
+            "build/dist/sura-server_${deb_version}_amd64.deb.sha256" \
             "${release_options[@]}"

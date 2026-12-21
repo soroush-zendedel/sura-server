@@ -1,17 +1,19 @@
 # First Linux release
 
-The release workflow builds and verifies a Linux x86_64 binary archive from a
-version tag on `main`, then publishes the archive and its SHA-256 file as a
-GitHub release. The initial Yalda prerelease is [`yalda`
+The release workflow builds and verifies Linux x86_64 tar.gz and Debian `.deb`
+packages from a version tag on `main`, then publishes each package and its
+SHA-256 file as a GitHub release. The initial Yalda prerelease is [`yalda`
 (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
-The current regular release is [`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
+The current regular release is [`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1); the next tagged release will also publish a `.deb`.
 The [README](../README.md) defines supported behavior.
 
 ## Included scope
 
-The Linux archive contains the native server, launcher, user installer,
-project ggml libraries, bundled Boost JSON and OpenMP runtime libraries,
-license notices, and the licensed default persona. It targets Ubuntu 24.04
+Both packages contain the native server, license notices and licensed default
+persona. The tar.gz includes the launcher and user installer. The `.deb`
+installs under `/usr/lib/sura-server`, provides `/usr/bin/sura-server`, and
+uses the bundled persona offline. Both bundle project ggml, Boost JSON and
+OpenMP runtime libraries. Install the `.deb` with `sudo apt install ./sura-server_VERSION_amd64.deb`; remove it with `sudo apt remove sura-server`. They target Ubuntu 24.04
 x86_64 and systems with glibc 2.39 or newer. The system supplies glibc, the
 dynamic loader, and standard C/C++ runtime libraries. Model weights are not
 included and require the explicit pinned download command. Docker and Compose

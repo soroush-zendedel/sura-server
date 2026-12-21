@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a Debian amd64 package to Linux releases, with offline bundled persona
+  resolution and apt-managed installation and removal.
+
 ## v0.1.1
 
 - Added a user uninstaller with explicit, confirmed options for removing

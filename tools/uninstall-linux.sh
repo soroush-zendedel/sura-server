@@ -20,6 +20,10 @@ while (($#)); do
   esac
 done
 [[ -f "$install_dir/.sura-server-install" ]] || {
+  if [[ -f "$install_dir/.sura-server-deb" ]]; then
+    echo "This installation came from a Debian package. Use: sudo apt remove sura-server" >&2
+    exit 2
+  fi
   echo "Refusing to remove an unrecognized installation: $install_dir" >&2
   exit 2
 }

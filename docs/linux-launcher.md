@@ -5,8 +5,9 @@ the Bash launcher and Linux release package. The package layout has a root
 `sura-server` launcher and native executable at `bin/sura-server`. The package
 targets Ubuntu 24.04 x86_64 and systems with glibc 2.39 or newer. It bundles
 ggml, Boost JSON and OpenMP shared libraries, license notices, and the default
-persona. The operating system supplies glibc, the dynamic loader and standard
-C/C++ runtime libraries. The current release is
+persona. The `.deb` uses apt for installation and removal. The operating
+system supplies glibc, the dynamic loader and standard C/C++ runtime
+libraries. The current tarball release is
 [`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
 
 Install an already-built native server for the current user
@@ -184,6 +185,10 @@ and requires an interactive confirmation. In a script, `--yes` confirms those
 explicit removal flags. The entire selected folder is removed, so model
 folders that also contain other LLM files should be kept or cleaned manually.
 Uninstall fails if a launcher-started server is active.
+
+For a system `.deb` installation, use `sudo apt remove sura-server`; apt owns
+those program files. This preserves user configuration, cache, models and
+personas.
 
 ## Persistence and native integration
 

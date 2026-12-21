@@ -228,7 +228,11 @@ download_default_models() {
   bash "$downloader" --models-dir "$SURA_MODELS_DIR"
 }
 SURA_MODELS_DIR="${SURA_MODELS_DIR:-${HOME:?HOME or SURA_MODELS_DIR is required}/models}"
-SURA_PERSONAS_DIR="${SURA_PERSONAS_DIR:-${HOME:?HOME or SURA_PERSONAS_DIR is required}/personas}"
+default_personas="${HOME:?HOME or SURA_PERSONAS_DIR is required}/personas"
+if [[ -f "$package_dir/.sura-server-deb" && -r "$package_dir/personas/catalog.json" ]]; then
+  default_personas="$package_dir/personas"
+fi
+SURA_PERSONAS_DIR="${SURA_PERSONAS_DIR:-$default_personas}"
 if [[ -n "${SURA_TALKER:-}" || -n "${SURA_CODEC:-}" ]]; then
   if $download_models; then
     echo "--download-models selects the pinned directory pair. Use --models-dir to select the pinned directory pair instead of explicit talker/codec paths." >&2
