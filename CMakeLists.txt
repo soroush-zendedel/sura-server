@@ -48,8 +48,7 @@ add_executable(sura-server
     src/server/turn_executor.cpp
     src/server/websocket_session.cpp
 )
-target_link_libraries(sura-server PRIVATE sura-assets)
-target_link_libraries(sura-server PRIVATE sura-runtime sura-protocol-core Boost::system Boost::json)
+target_link_libraries(sura-server PRIVATE sura-assets sura-runtime sura-protocol-core Boost::system Boost::json)
 target_compile_features(sura-server PRIVATE cxx_std_17)
 if(SURA_ENABLE_BLAS)
     target_compile_definitions(sura-server PRIVATE SURA_SERVER_HAS_BLAS=1)
@@ -73,6 +72,10 @@ if(BUILD_TESTING)
     target_link_libraries(test-framing PRIVATE sura-assets)
     add_test(NAME framing COMMAND test-framing)
 
+    add_executable(test-runtime tests/test-runtime.cpp)
+    target_link_libraries(test-runtime PRIVATE sura-runtime)
+    add_test(NAME runtime COMMAND test-runtime)
+
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME server-loopback COMMAND ${Python3_EXECUTABLE}
@@ -82,3 +85,5 @@ if(BUILD_TESTING)
 endif()
 
 message(STATUS "sura-server native runtime and WebSocket service targets enabled")
+
+include(cmake/DeveloperTools.cmake)

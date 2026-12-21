@@ -26,3 +26,7 @@ The asset test copies only the licensed default WAV to a temporary directory.
 It covers transcript precedence, cache identity, RVQ round trips, malformed
 entries and truncated audio. The framing test checks byte order and clipping.
 Both passed alongside the three baseline tests after extraction.
+
+The runtime test exercises backend and scheduling configuration independently
+and checks calls before initialization. The Release preset passed all six
+tests. For diagnostics and coverage see the [quality guide](../docs/development/quality.md).

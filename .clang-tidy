@@ -1,0 +1,12 @@
+Checks: >
+  -*,
+  bugprone-branch-clone,
+  bugprone-dangling-handle,
+  bugprone-infinite-loop,
+  bugprone-sizeof-expression,
+  bugprone-use-after-move,
+  performance-for-range-copy,
+  performance-unnecessary-copy-initialization,
+  clang-analyzer-core.NullDereference
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|/)(src|include/sura-server|tests)/'

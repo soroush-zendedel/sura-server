@@ -25,9 +25,6 @@ struct ServerConfig {
     std::size_t max_queued_audio_bytes = kDefaultMaxQueuedAudioBytes;
     unsigned websocket_idle_timeout_seconds = 300;
     std::string api_key;
-    std::string execution_mode = "overlap";
-    std::string listen_host = "127.0.0.1";
-    unsigned listen_port = 1129;
 };
 
 void persist_runtime_settings(const std::map<std::string, std::string> & updates);
