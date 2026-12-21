@@ -153,6 +153,8 @@ jobs:
 
           Extract the archive and run `./install.sh`. The installer puts the command in `~/.local/bin` and installs the default persona offline. Model weights are not included; `sura-server --download-models` explicitly downloads the pinned default pair.
 
+          Uninstall with `sura-server --uninstall`. This removes the program, setup and cache while keeping model and persona folders. Add `--remove-models` or `--remove-personas` to request deleting those folders; interactive use asks for confirmation.
+
           The archive is built and smoke-tested from the tagged source by GitHub Actions. Verify it with the attached SHA-256 file. See the repository README and Linux launcher guide for supported behavior and system requirements.
           EOF
           release_options=(--verify-tag --title "$release_title" --notes-file "$notes_file")

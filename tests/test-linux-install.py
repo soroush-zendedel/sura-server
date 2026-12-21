@@ -7,6 +7,7 @@ import unittest
 
 INSTALLER = Path(__file__).resolve().parents[1] / "tools/install-linux.sh"
 LAUNCHER = Path(__file__).resolve().parents[1] / "tools/linux-launcher.sh"
+UNINSTALLER = Path(__file__).resolve().parents[1] / "tools/uninstall-linux.sh"
 
 
 class InstallTests(unittest.TestCase):
@@ -23,7 +24,9 @@ printf 'native fixture\n'
         self.native.chmod(0o755)
         self.prefix = self.root / ".local"
         self.env = dict(os.environ, HOME=str(self.root),
-                        PATH=str(self.prefix / "bin") + ":" + os.environ["PATH"])
+                        PATH=str(self.prefix / "bin") + ":" + os.environ["PATH"],
+                        XDG_CONFIG_HOME=str(self.root / ".config"),
+                        XDG_CACHE_HOME=str(self.root / ".cache"))
 
     def install(self):
         return subprocess.run([INSTALLER, "--build-dir", self.build], env=self.env,
@@ -91,6 +94,7 @@ printf 'native fixture\n'
         (package / "install.sh").chmod(0o755)
         (package / "tools/download-default-model.sh").write_text("#!/bin/sh\nexit 0\n")
         (package / "tools/download-default-model.sh").chmod(0o755)
+        (package / "tools/uninstall-linux.sh").write_bytes(UNINSTALLER.read_bytes())
         (package / "personas/catalog.json").write_text('{"personas":[]}\n')
         (package / "personas/default/neutral.wav").write_bytes(b"RIFF bundle")
         (package / "personas/default/neutral.txt").write_text("Default transcript\n")
@@ -108,8 +112,67 @@ printf 'native fixture\n'
             capture_output=True, text=True, timeout=5).stdout)
         self.assertEqual((installed / "licenses/runtime-copyright").read_text(),
                          "Runtime notice\n")
+        self.assertTrue((installed / "tools/uninstall-linux.sh").is_file())
         self.assertEqual((self.root / "personas/default/neutral.txt").read_text(),
                          "Default transcript\n")
+
+    def test_uninstall_removes_program_setup_cache_and_path_block_but_keeps_assets(self):
+        self.assertEqual(self.install().returncode, 0)
+        path_block = '# sura-server user PATH\ncase ":$PATH:" in\n  *":$HOME/.local/bin:"*) ;;\n  *) export PATH="$HOME/.local/bin:$PATH" ;;\nesac\n'
+        (self.root / ".profile").write_text(path_block)
+        (self.root / ".bashrc").write_text(path_block)
+        (self.root / "models").mkdir()
+        (self.root / "personas/default").mkdir(parents=True, exist_ok=True)
+        (self.root / "models/keep.gguf").write_bytes(b"model")
+        (self.root / "personas/default/neutral.wav").write_bytes(b"voice")
+        config_dir = self.root / ".config/sura-server"
+        cache_dir = self.root / ".cache/sura-server"
+        config_dir.mkdir(parents=True)
+        cache_dir.mkdir(parents=True)
+        (config_dir / ".env").write_text("SURA_SEED=42\n")
+        (cache_dir / "cache-entry").write_text("cache")
+        result = subprocess.run(["sura-server", "--uninstall"], env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.prefix / "bin/sura-server").exists())
+        self.assertFalse((self.prefix / "lib/sura-server").exists())
+        self.assertFalse(config_dir.exists())
+        self.assertFalse(cache_dir.exists())
+        self.assertEqual((self.root / "models/keep.gguf").read_bytes(), b"model")
+        self.assertEqual((self.root / "personas/default/neutral.wav").read_bytes(), b"voice")
+        self.assertNotIn("# sura-server user PATH", (self.root / ".profile").read_text())
+        self.assertNotIn("# sura-server user PATH", (self.root / ".bashrc").read_text())
+
+    def test_optional_data_removal_requires_yes_when_unattended(self):
+        self.assertEqual(self.install().returncode, 0)
+        model_dir = self.root / "shared-models"
+        persona_dir = self.root / "shared-personas"
+        model_dir.mkdir()
+        persona_dir.mkdir()
+        (model_dir / "weights.gguf").write_bytes(b"model")
+        (persona_dir / "private.wav").write_bytes(b"voice")
+        env = dict(self.env, SURA_MODELS_DIR=str(model_dir),
+                   SURA_PERSONAS_DIR=str(persona_dir))
+        denied = subprocess.run(["sura-server", "--uninstall", "--remove-models"],
+                                env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(denied.returncode, 2)
+        self.assertTrue(model_dir.exists())
+        self.assertTrue((self.prefix / "lib/sura-server").exists())
+        removed = subprocess.run(
+            ["sura-server", "--uninstall", "--remove-models", "--remove-personas", "--yes"],
+            env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertFalse(model_dir.exists())
+        self.assertFalse(persona_dir.exists())
+
+    def test_uninstall_refuses_to_remove_home_as_model_directory(self):
+        self.assertEqual(self.install().returncode, 0)
+        env = dict(self.env, SURA_MODELS_DIR=str(self.root))
+        result = subprocess.run(
+            ["sura-server", "--uninstall", "--remove-models", "--yes"],
+            env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue((self.prefix / "lib/sura-server").exists())
 
 
 if __name__ == "__main__":

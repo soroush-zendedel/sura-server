@@ -827,6 +827,8 @@ The [Linux launcher](docs/linux-launcher.md) checks `~/models` and
 per-user setup. `SURA_MODELS_DIR`, `SURA_PERSONAS_DIR` and `SURA_SEED`
 or launcher flags override the saved values. Download the Linux x86_64
 archive from the [Yalda release](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
+Run `sura-server --uninstall` to remove the app, setup and cache. Models and
+personas stay unless `--remove-models` or `--remove-personas` is specified.
 
 For a native source-build user installation, run `./tools/install-linux.sh`.
 It installs the `sura-server` command under `~/.local/bin` and supplies the

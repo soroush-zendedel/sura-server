@@ -2,6 +2,13 @@
 # Installed as PACKAGE/sura-server. Configuration is data and is never sourced.
 set -euo pipefail
 package_dir="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+if [[ "${1:-}" == "--uninstall" ]]; then
+  shift
+  uninstaller="$package_dir/tools/uninstall-linux.sh"
+  [[ -f "$uninstaller" ]] || uninstaller="$(dirname -- "$package_dir")/tools/uninstall-linux.sh"
+  [[ -f "$uninstaller" ]] || { echo "The uninstall helper is missing." >&2; exit 2; }
+  exec bash "$uninstaller" "$@"
+fi
 native="$package_dir/bin/sura-server"
 if [[ ! -x "$native" && -f "$package_dir/../CMakeLists.txt" ]]; then
   native="$package_dir/../build/release/sura-server"
@@ -31,6 +38,10 @@ Linux launcher options
   --clear-cache       remove generated conditioning files and exit
   --reset-config      remove saved setup and exit (environment is unchanged)
   --fresh-start       clear cache and setup, then run first-use setup
+  --uninstall         remove sura-server, setup and cache (keep model data)
+  --remove-models     with --uninstall, also remove the configured model folder
+  --remove-personas   with --uninstall, also remove the configured persona folder
+  --yes               skip confirmation for optional model/persona deletion
 CLI values override environment, saved values and defaults.
 Other arguments are passed to the native server.
 HELP

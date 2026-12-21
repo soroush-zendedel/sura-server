@@ -168,6 +168,23 @@ source checkout. They do not stop a running server automatically. The lock
 covers launcher-started instances, including installed commands, and does not
 track low-level native processes started independently.
 
+## Uninstall
+
+Use the installed command to remove the app:
+
+```sh
+sura-server --uninstall
+```
+
+This removes the installed program, command link, saved setup, conditioning
+cache and the PATH block added by the installer. Models and personas remain.
+To request removal of either configured asset folder, add
+`--remove-models` or `--remove-personas`. Each requested folder is displayed
+and requires an interactive confirmation. In a script, `--yes` confirms those
+explicit removal flags. The entire selected folder is removed, so model
+folders that also contain other LLM files should be kept or cleaned manually.
+Uninstall fails if a launcher-started server is active.
+
 ## Persistence and native integration
 
 Resolved setup values are saved atomically with file mode 0600. They are

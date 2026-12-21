@@ -655,6 +655,8 @@ sura-server --download-models
 sura-server --clear-cache
 sura-server --reset-config
 sura-server --fresh-start --setup-only
+sura-server --uninstall
+sura-server --uninstall --remove-models --remove-personas
 python3 tests/test-linux-install.py
 ```
 
@@ -665,6 +667,11 @@ other native runtime libraries must already be installed. The release archive
 also bundles Boost JSON and OpenMP. Both rely on the host glibc and standard
 C/C++ runtime. See the [full Linux guide](../docs/linux-launcher.md) for PATH
 handling, overrides and maintenance limits.
+
+Uninstall removes the program, saved setup, conditioning cache, and the
+installer's marked PATH block. Model and persona folders are kept unless the
+matching `--remove-*` flag is supplied. Optional asset deletion asks for
+confirmation; `--yes` is for explicit unattended removal.
 
 ## Package a Linux release
 

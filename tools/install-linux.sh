@@ -51,10 +51,12 @@ cp -- "$native" "$staging/bin/sura-server"
 if $package_mode; then
   cp -- "$source_root/sura-server" "$staging/sura-server"
   cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
+  cp -- "$source_root/tools/uninstall-linux.sh" "$staging/tools/uninstall-linux.sh"
   cp -a -- "$source_root/lib/." "$staging/lib/"
 else
   cp -- "$source_root/tools/linux-launcher.sh" "$staging/sura-server"
   cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
+  cp -- "$source_root/tools/uninstall-linux.sh" "$staging/tools/uninstall-linux.sh"
 fi
 chmod 755 "$staging/sura-server" "$staging/bin/sura-server"
 # Package mode checks its bundled libraries; source mode checks local runtime

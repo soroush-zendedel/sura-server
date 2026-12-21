@@ -585,6 +585,10 @@ as [`yalda` (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/
 | `--clear-cache` | Remove generated conditioning cache files and exit. |
 | `--reset-config` | Remove saved per-user .env and exit. |
 | `--fresh-start` | Clear cache and saved setup, then continue startup. |
+| `--uninstall` | Remove app, saved setup, cache, command link and installer PATH block. Keep model/persona data. |
+| `--uninstall --remove-models` | Also request deletion of the configured model directory. |
+| `--uninstall --remove-personas` | Also request deletion of the configured persona directory. |
+| `--uninstall --yes` | Skip confirmation for requested data removal; use with care. |
 
 CLI setup values override environment, saved setup and default paths.
 The launcher exports resolved settings to its child process and saves them in
