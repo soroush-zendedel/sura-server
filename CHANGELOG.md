@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added configurable synthesis seeds through `SURA_SEED` and WebSocket starts.
+- Added GCC/Clang build presets and recorded controlled compiler comparisons.
+- Organized historical benchmark metadata and local portable audio bundles.
+- Added Apache-2.0 project licensing, separate distribution notices and a
+  native source-preview export workflow. Docker remains planned.
+- Preserved the Rust server experiment separately while C++ development continues.
+
 - Split server startup, configuration, persona handling, audio framing,
   HTTP, WebSocket controls and inference work into separate C++ files.
 - Added model-free tests, including Release protocol checks and loopback

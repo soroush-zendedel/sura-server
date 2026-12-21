@@ -1,5 +1,10 @@
 # Backend benchmark results
 
+See the [benchmark bundle catalog](../benchmarks/README.md) for portable
+reports, recording inventories and archive export commands. This source
+overview retains measured comparisons. Local recordings are excluded from
+Git, and no benchmark archive has been published yet.
+
 The tables in this Markdown report are static; VS Code's Markdown preview
 does not run sorting scripts. For clickable column sorting, open the separate
 [sortable HTML report](backend-benchmarks-sortable.html) in a browser. To serve
@@ -27,19 +32,20 @@ at the end for definitions of the technical terms used in this report.
 
 ### First-audio latency and playable outputs
 
-Each WAV link opens or downloads that run's generated audio. Whether it plays
-inline depends on the Markdown viewer.
+Audio columns link to tracked bundle summaries. Recordings are local-only
+until a benchmark archive is published. Downloaded bundles keep their report
+and audio together with relative links.
 
-| Backend/path | Workers | Run 1 (s) | Run 2 (s) | Run 3 (s) | Median (s) | Mean (s) | Audio runs 1 / 2 / 3 |
+| Backend/path | Workers | Run 1 (s) | Run 2 (s) | Run 3 (s) | Median (s) | Mean (s) | Audio bundle |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| CPU overlap | 3+3 | 2.289 | 2.193 | 2.194 | 2.194 | 2.225 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-cpu-overlap/talker3-codec3/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-cpu-overlap/talker3-codec3/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-cpu-overlap/talker3-codec3/stream-4-run-3.wav) |
-| CPU overlap | 6+6 | 1.933 | 1.880 | 1.838 | 1.880 | 1.884 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-cpu-overlap/talker6-codec6/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-cpu-overlap/talker6-codec6/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-cpu-overlap/talker6-codec6/stream-4-run-3.wav) |
-| CPU serialized | 3+3 | 2.181 | 2.203 | 2.215 | 2.203 | 2.200 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-cpu-serialized/talker3-codec3/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-cpu-serialized/talker3-codec3/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-cpu-serialized/talker3-codec3/stream-4-run-3.wav) |
-| CPU serialized | 6+6 | 1.763 | 1.779 | 1.785 | 1.779 | 1.776 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-cpu-serialized/talker6-codec6/stream-4-run-5.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-cpu-serialized/talker6-codec6/stream-4-run-6.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-cpu-serialized/talker6-codec6/stream-4-run-7.wav) |
-| OpenBLAS overlap, BLAS threads=1 | 3+3 | 2.489 | 2.442 | 2.464 | 2.464 | 2.465 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-openblas-overlap/talker3-codec3/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-openblas-overlap/talker3-codec3/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-openblas-overlap/talker3-codec3/stream-4-run-3.wav) |
-| OpenBLAS overlap, BLAS threads=1 | 6+6 | 2.838 | 2.828 | 2.764 | 2.828 | 2.810 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-openblas-overlap/talker6-codec6/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-openblas-overlap/talker6-codec6/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-openblas-overlap/talker6-codec6/stream-4-run-3.wav) |
-| oneMKL overlap | 3+3 | 3.301 | 3.196 | 3.180 | 3.196 | 3.226 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-onemkl-overlap/talker3-codec3/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-onemkl-overlap/talker3-codec3/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-onemkl-overlap/talker3-codec3/stream-4-run-3.wav) |
-| oneMKL overlap | 6+6 | 3.254 | 3.174 | 3.165 | 3.174 | 3.198 | [WAV 1](../outputs/benchmarks/repeated-long-text/cpp-onemkl-overlap/talker6-codec6/stream-4-run-1.wav) · [WAV 2](../outputs/benchmarks/repeated-long-text/cpp-onemkl-overlap/talker6-codec6/stream-4-run-2.wav) · [WAV 3](../outputs/benchmarks/repeated-long-text/cpp-onemkl-overlap/talker6-codec6/stream-4-run-3.wav) |
+| CPU overlap | 3+3 | 2.289 | 2.193 | 2.194 | 2.194 | 2.225 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| CPU overlap | 6+6 | 1.933 | 1.880 | 1.838 | 1.880 | 1.884 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| CPU serialized | 3+3 | 2.181 | 2.203 | 2.215 | 2.203 | 2.200 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| CPU serialized | 6+6 | 1.763 | 1.779 | 1.785 | 1.779 | 1.776 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| OpenBLAS overlap, BLAS threads=1 | 3+3 | 2.489 | 2.442 | 2.464 | 2.464 | 2.465 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| OpenBLAS overlap, BLAS threads=1 | 6+6 | 2.838 | 2.828 | 2.764 | 2.828 | 2.810 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| oneMKL overlap | 3+3 | 3.301 | 3.196 | 3.180 | 3.196 | 3.226 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
+| oneMKL overlap | 6+6 | 3.254 | 3.174 | 3.165 | 3.174 | 3.198 | [bundle summary](../benchmarks/runs/repeated-long-text/summary.md) |
 
 **How to read these columns:** “Backend/path” identifies the math backend and
 whether talker and codec execution overlapped. “Workers” gives the talker
@@ -47,7 +53,7 @@ worker count plus codec worker count. “Run 1”, “Run 2”, and “Run 3” 
 measured launch-to-first-audio times for three separate benchmark processes;
 for example, **2.289 s** means the first CPU-overlap 3+3 process emitted its
 first audio 2.289 seconds after launch. “Median” is the middle of those three
-times, and “Mean” is their arithmetic average. “Audio runs 1 / 2 / 3” links to
+times, and “Mean” is their arithmetic average. “Audio bundle” links to
 the WAV generated by each corresponding run. The serialized CPU 6+6 WAV links
 are numbered 5–7 because earlier interrupted/recovery runs used numbers 1–4.
 
@@ -124,24 +130,24 @@ afterward with a short streamed smoke.
 
 Each WAV link corresponds to the same-numbered run in that row.
 
-| Backend/path | Workers | First audio runs 1 / 2 / 3 (s) | Median | Mean | Audio runs 1 / 2 / 3 |
+| Backend/path | Workers | First audio runs 1 / 2 / 3 (s) | Median | Mean | Audio bundle |
 | --- | ---: | --- | ---: | ---: | --- |
-| CPU overlap | 3+3 | 2.154 / 2.173 / 2.190 | 2.173 | 2.172 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-overlap/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-overlap/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-overlap/talker3-codec3/stream-4-run-3.wav) |
-| CPU overlap | 6+6 | 1.847 / 1.846 / 1.804 | 1.846 | 1.832 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-overlap/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-overlap/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-overlap/talker6-codec6/stream-4-run-3.wav) |
-| CPU serialized | 3+3 | 2.193 / 2.186 / 2.145 | 2.186 | 2.175 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-serialized/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-serialized/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-serialized/talker3-codec3/stream-4-run-3.wav) |
-| CPU serialized | 6+6 | 1.758 / 1.771 / 1.840 | 1.771 | 1.790 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-serialized/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-serialized/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-cpu-serialized/talker6-codec6/stream-4-run-3.wav) |
-| OpenBLAS overlap | 3+3 | 2.462 / 2.445 / 2.399 | 2.445 | 2.435 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-openblas-overlap/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-openblas-overlap/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-openblas-overlap/talker3-codec3/stream-4-run-3.wav) |
-| OpenBLAS overlap | 6+6 | 2.733 / 2.780 / 2.938 | 2.780 | 2.817 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-openblas-overlap/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-openblas-overlap/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-openblas-overlap/talker6-codec6/stream-4-run-3.wav) |
-| oneMKL overlap | 3+3 | 3.321 / 3.305 / 3.224 | 3.305 | 3.283 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-onemkl-overlap/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-onemkl-overlap/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-onemkl-overlap/talker3-codec3/stream-4-run-3.wav) |
-| oneMKL overlap | 6+6 | 3.240 / 3.166 / 3.255 | 3.240 | 3.220 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-onemkl-overlap/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-onemkl-overlap/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-onemkl-overlap/talker6-codec6/stream-4-run-3.wav) |
-| BLIS overlap | 3+3 | 2.614 / 2.715 / 2.695 | 2.695 | 2.675 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-blis-overlap/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-blis-overlap/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-blis-overlap/talker3-codec3/stream-4-run-3.wav) |
-| BLIS overlap | 6+6 | 2.721 / 2.672 / 2.660 | 2.672 | 2.684 | [1](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-blis-overlap/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-blis-overlap/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-comparison-2026-12-18/cpp-blis-overlap/talker6-codec6/stream-4-run-3.wav) |
-| BLIS serialized | 3+3 | 2.600 / 2.617 / 2.603 | 2.603 | 2.607 | [1](../outputs/benchmarks/blis-serialized-2026-12-18/cpp-blis-serialized/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-serialized-2026-12-18/cpp-blis-serialized/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-serialized-2026-12-18/cpp-blis-serialized/talker3-codec3/stream-4-run-3.wav) |
-| BLIS serialized | 6+6 | 2.597 / 2.539 / 2.567 | 2.567 | 2.568 | [1](../outputs/benchmarks/blis-serialized-2026-12-18/cpp-blis-serialized/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/blis-serialized-2026-12-18/cpp-blis-serialized/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/blis-serialized-2026-12-18/cpp-blis-serialized/talker6-codec6/stream-4-run-3.wav) |
-| oneMKL serialized | 3+3 | 3.277 / 3.273 / 3.195 | 3.273 | 3.248 | [1](../outputs/benchmarks/onemkl-serialized-2026-12-18/cpp-onemkl-serialized/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/onemkl-serialized-2026-12-18/cpp-onemkl-serialized/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/onemkl-serialized-2026-12-18/cpp-onemkl-serialized/talker3-codec3/stream-4-run-3.wav) |
-| oneMKL serialized | 6+6 | 3.130 / 3.154 / 3.091 | 3.130 | 3.125 | [1](../outputs/benchmarks/onemkl-serialized-2026-12-18/cpp-onemkl-serialized/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/onemkl-serialized-2026-12-18/cpp-onemkl-serialized/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/onemkl-serialized-2026-12-18/cpp-onemkl-serialized/talker6-codec6/stream-4-run-3.wav) |
-| OpenBLAS serialized | 3+3 | 2.417 / 2.388 / 2.392 | 2.392 | 2.399 | [1](../outputs/benchmarks/openblas-serialized-2026-12-18/cpp-openblas-serialized/talker3-codec3/stream-4-run-1.wav) · [2](../outputs/benchmarks/openblas-serialized-2026-12-18/cpp-openblas-serialized/talker3-codec3/stream-4-run-2.wav) · [3](../outputs/benchmarks/openblas-serialized-2026-12-18/cpp-openblas-serialized/talker3-codec3/stream-4-run-3.wav) |
-| OpenBLAS serialized | 6+6 | 2.449 / 2.470 / 2.670 | 2.470 | 2.530 | [1](../outputs/benchmarks/openblas-serialized-2026-12-18/cpp-openblas-serialized/talker6-codec6/stream-4-run-1.wav) · [2](../outputs/benchmarks/openblas-serialized-2026-12-18/cpp-openblas-serialized/talker6-codec6/stream-4-run-2.wav) · [3](../outputs/benchmarks/openblas-serialized-2026-12-18/cpp-openblas-serialized/talker6-codec6/stream-4-run-3.wav) |
+| CPU overlap | 3+3 | 2.154 / 2.173 / 2.190 | 2.173 | 2.172 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| CPU overlap | 6+6 | 1.847 / 1.846 / 1.804 | 1.846 | 1.832 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| CPU serialized | 3+3 | 2.193 / 2.186 / 2.145 | 2.186 | 2.175 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| CPU serialized | 6+6 | 1.758 / 1.771 / 1.840 | 1.771 | 1.790 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| OpenBLAS overlap | 3+3 | 2.462 / 2.445 / 2.399 | 2.445 | 2.435 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| OpenBLAS overlap | 6+6 | 2.733 / 2.780 / 2.938 | 2.780 | 2.817 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| oneMKL overlap | 3+3 | 3.321 / 3.305 / 3.224 | 3.305 | 3.283 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| oneMKL overlap | 6+6 | 3.240 / 3.166 / 3.255 | 3.240 | 3.220 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| BLIS overlap | 3+3 | 2.614 / 2.715 / 2.695 | 2.695 | 2.675 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| BLIS overlap | 6+6 | 2.721 / 2.672 / 2.660 | 2.672 | 2.684 | [bundle summary](../benchmarks/runs/blis-comparison-2026-12-18/summary.md) |
+| BLIS serialized | 3+3 | 2.600 / 2.617 / 2.603 | 2.603 | 2.607 | [bundle summary](../benchmarks/runs/blis-serialized-2026-12-18/summary.md) |
+| BLIS serialized | 6+6 | 2.597 / 2.539 / 2.567 | 2.567 | 2.568 | [bundle summary](../benchmarks/runs/blis-serialized-2026-12-18/summary.md) |
+| oneMKL serialized | 3+3 | 3.277 / 3.273 / 3.195 | 3.273 | 3.248 | [bundle summary](../benchmarks/runs/onemkl-serialized-2026-12-18/summary.md) |
+| oneMKL serialized | 6+6 | 3.130 / 3.154 / 3.091 | 3.130 | 3.125 | [bundle summary](../benchmarks/runs/onemkl-serialized-2026-12-18/summary.md) |
+| OpenBLAS serialized | 3+3 | 2.417 / 2.388 / 2.392 | 2.392 | 2.399 | [bundle summary](../benchmarks/runs/openblas-serialized-2026-12-18/summary.md) |
+| OpenBLAS serialized | 6+6 | 2.449 / 2.470 / 2.670 | 2.470 | 2.530 | [bundle summary](../benchmarks/runs/openblas-serialized-2026-12-18/summary.md) |
 
 **Columns:** “Workers” is talker + codec workers. The three “First audio”
 values are seconds from process launch to the first audio bytes; each is the
@@ -327,6 +333,6 @@ compilers on this prompt. The different prompt length and matched OpenMP
 setting limit comparisons with the older matrix.
 
 The local logs, input and WAVs are under
-[the compiler benchmark output](../outputs/benchmarks/compiler-overlap.urCsQlON/).
+[bundle summary](../benchmarks/runs/compiler-overlap-2026-12-21/summary.md).
 The existing [streaming benchmark procedure](../tools/README.md#run-one-c-streaming-benchmark)
 describes the driver and metric definitions.

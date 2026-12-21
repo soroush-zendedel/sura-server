@@ -25,6 +25,10 @@ paths = (
     .decode()
     .split("\0")
 )
+source_files = set(filter(None, subprocess.check_output(
+    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    cwd=root,
+).decode().split("\0")))
 errors = []
 for name in filter(None, paths):
     document = root / name
@@ -41,10 +45,15 @@ for name in filter(None, paths):
             if target.scheme or not target.path:
                 continue
             path = (document.parent / unquote(target.path)).resolve()
-            if root / "outputs" in path.parents:
-                continue  # Generated benchmark recordings are local only.
             if root not in path.parents and path != root or not path.exists():
                 errors.append(f"{document.relative_to(root)}:{line_no} missing {match[1]}")
+                continue
+            relative = path.relative_to(root).as_posix()
+            available = relative in source_files or (
+                path.is_dir() and any(name.startswith(relative + "/") for name in source_files)
+            )
+            if not available:
+                errors.append(f"{document.relative_to(root)}:{line_no} target excluded from source {match[1]}")
 if errors:
     sys.exit("\n".join(errors))
 print("Local Markdown file links passed")

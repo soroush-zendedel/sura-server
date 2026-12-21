@@ -139,7 +139,7 @@ The check used the actual `reference_texts.json`; the server log confirmed ICL
 reference codes for each selected emotion, and the client verified ordered
 profile events, continuous frame sequences, and turn completion. It generated
 combined and per-profile WAVs in
-[`outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/`](../outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/).
+local artifact `../outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/` (excluded from source).
 The startup pass wrote 26 `.spk`/`.rvq` entries (25 Sura profiles plus the
 default neutral profile), then reused them on the next start. `anxious` is the
 one Sura emotion without a transcript and uses speaker-only conditioning.

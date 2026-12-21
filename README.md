@@ -1,12 +1,16 @@
 # `sura-server`: standalone Qwen inference service
 
-**Status:** architecture and implementation source of truth. The native CMake
-runtime core now links the pinned inference engine and supports server CLI,
-OS environment, and `.env` configuration. A transport-independent protocol core implements
-readiness, bounded turn/text state, and shared inference admission. The local
-WebSocket service includes HTTP discovery, status, model, and persona catalog
-endpoints. Persona asset operations are implemented locally; Docker runtime,
-Sura-client integration, and broader end-to-end acceptance remain open.
+**Native source preview.** A standalone Linux C++17 CPU Qwen service with
+WebSocket speech, persona conditioning and local administration. The native
+runtime and model-free tests work without the parent Python application.
+Models are provisioned separately. Docker/Compose are placeholders, and
+Sura-client integration remains incomplete.
+
+Project-owned code uses [Apache-2.0](LICENSE). Vendored dependencies and the
+[bundled voice](personas/default/LICENSE.md) retain their separate terms.
+See the [first-release guide](docs/first-release.md) for scope, source
+packaging and verification. This README is the architecture and product
+requirements source of truth.
 
 ## Start here
 
@@ -15,9 +19,26 @@ Sura-client integration, and broader end-to-end acceptance remain open.
 - [Configure the service](docs/interface-reference.md) and [send a turn](docs/websocket-protocol.md).
 - [Find a component](src/README.md), [trace a request](docs/architecture/overview.md) or [run quality checks](docs/development/quality.md).
 - [Review design decisions](docs/decisions/README.md) and [maintenance verification](docs/code-quality-and-maintainability-plan.md).
-- [Rust server experiment](docs/rust-server-experiment.md) covers the proposed prototype and comparison with C++.
+- [Rust server experiment](docs/rust-server-experiment.md) records the paused prototype and future work.
 - Read the [security boundaries](SECURITY.md) before connecting other services.
 - Check the [dependency inventory](docs/development/dependencies.md) and [changelog](CHANGELOG.md).
+
+## Native preview quick start
+
+On Ubuntu 24.04, install the source-build prerequisites and run the model-free
+checks. These commands do not download model weights.
+
+```sh
+sudo apt install build-essential cmake ninja-build libboost-system-dev libboost-json-dev python3
+cmake --preset release
+cmake --build --preset release
+ctest --preset release --output-on-failure
+build/release/sura-server --help
+```
+
+For speech generation, follow [model setup](docs/build-and-packaging.md) and
+the [interface reference](docs/interface-reference.md). Keep the listener on
+loopback or a trusted private network as described in [SECURITY](SECURITY.md).
 
 ## Project layout
 
@@ -32,7 +53,8 @@ sura-server/
   include/             # Public server headers
   tests/               # Protocol and runtime tests
   docs/                # Authoritative design, interface, plans, and results
-  tools/               # Local benchmark drivers and their usage guide
+  benchmarks/          # Tracked summaries and local portable bundles
+  tools/               # Benchmark, verification and source export tools
   third_party/
     qwentts.cpp/        # Vendored upstream source snapshot
 ```
@@ -101,7 +123,7 @@ codec workers and configurable stream chunk widths, see
 [`docs/streaming-parallelism-design.md`](docs/streaming-parallelism-design.md).
 For ready-to-run local C++ backend, streaming, and optional Sura comparison
 benchmarks, see the [benchmark tools guide](tools/README.md). The measured
-backend results and WAV samples are summarized in
+backend results are summarized in
 [`docs/backend-benchmarks.md`](docs/backend-benchmarks.md).
 For BLIS build, runtime validation, benchmark integration, and the remaining
 acceptance checklist, see [`docs/blis-backend-plan.md`](docs/blis-backend-plan.md).
@@ -785,3 +807,11 @@ The tested Rust service is preserved on `experiment/rust-server` at
 `e27dc30`. See the [experiment checkpoint](docs/rust-server-experiment.md)
 and [two future Rust engine scopes](docs/rust-engine-scopes.md).
 Both engine rewrite scopes remain unimplemented proposals.
+
+
+Benchmark summaries and recording inventories are organized in the
+[benchmark catalog](benchmarks/README.md). Each local bundle keeps its report,
+data and generated audio together. Source links target tracked summaries.
+Full archives can be exported locally, but no downloads have been published.
+The [benchmark overview](docs/backend-benchmarks.md) remains authoritative
+for recorded measurements.

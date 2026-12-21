@@ -70,3 +70,16 @@ Thumbs.db
 
 # Local Codex session transcript, which can include terminal/environment data
 /codex-session-*
+
+# Portable benchmark metadata is tracked. Recordings, raw logs, portable
+# reports and exported archives stay local until separately published.
+/benchmarks/runs/*/audio/
+/benchmarks/runs/*/logs/
+/benchmarks/runs/*/report.md
+/benchmarks/archives/
+/benchmarks/work/
+
+# Local assistant state and cloud credentials never belong in source archives.
+/.aws/
+/.codex/
+/.agents/

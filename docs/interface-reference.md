@@ -548,3 +548,17 @@ accepts an empty string (default), `address`, `undefined`, `thread`, `coverage`
 or `profile`. It selects instrumentation for project targets at compile time.
 The executable reads no additional environment variables for these checks.
 See the [quality guide](development/quality.md) for tool targets.
+
+
+Benchmark artifact tools are separate from the server runtime.
+`python3 tools/benchmark-bundle.py verify RUN` validates the local artifact
+checksums and portable report links. `export RUN --archive FILE.zip` creates
+a new verified archive and SHA-256 sidecar without uploading it. See the
+[bundle layout and distribution procedure](../benchmarks/README.md).
+
+
+`python3 tools/source-archive.py --ref COMMIT --output FILE.tar.gz` exports
+the selected committed C++ source revision, validates its contents and writes
+a checksum. `--verify-only --output FILE.tar.gz` validates an existing archive.
+It never includes uncommitted edits or publishes a release. See the
+[first-release procedure](first-release.md).

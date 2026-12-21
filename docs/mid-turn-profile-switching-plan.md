@@ -136,7 +136,7 @@ new profile. The audio frame format and turn ID do not change.
   so this run exercised speaker-only conditioning, not transcript-conditioned
   ICL.
 - Generated WAVs and event/sequence metadata are in
-  [`outputs/profile-switching/sura-2026-12-18/release-cpu-3x3/`](../outputs/profile-switching/sura-2026-12-18/release-cpu-3x3/).
+  local artifact `../outputs/profile-switching/sura-2026-12-18/release-cpu-3x3/` (excluded from source).
 
 After correcting the transcript path, another live check used the actual Sura
 `reference_texts.json`, the full persona catalog, and the reusable client
@@ -160,7 +160,7 @@ that each selected profile has a transcript in the local manifest. Startup
 created 26 fresh `.spk`/`.rvq` cache pairs (25 Sura profiles and default
 neutral); the rerun reused all 26 entries. Output WAVs, `metadata.json`, and
 `server.log` are under
-[`outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/`](../outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/).
+local artifact `../outputs/profile-switching/sura-2026-12-18/transcript-icl-cpu/` (excluded from source).
 
 Twenty-one unsupported original Sura WAVs were moved to the local quarantine
 `personas-unsupported/sura/2026-12-18/`, outside the persona catalog root;

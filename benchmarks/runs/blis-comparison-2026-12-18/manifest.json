@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "run_id": "blis-comparison-2026-12-18",
+  "publication": "local-only",
+  "voice_provenance": "Historical benchmark report identifies neutral reference; verify before publication",
+  "source_record": "docs/backend-benchmarks.md",
+  "artifacts": [
+    {
+      "path": "audio/cpp-blis-overlap/talker3-codec3/stream-4-run-1.wav",
+      "bytes": 1440044,
+      "sha256": "3ccb5d4e1b19a8b51bde950a4fbc36af56999f7d6e4a5e459b55d174f5c88020"
+    },
+    {
+      "path": "audio/cpp-blis-overlap/talker3-codec3/stream-4-run-2.wav",
+      "bytes": 1440044,
+      "sha256": "3ccb5d4e1b19a8b51bde950a4fbc36af56999f7d6e4a5e459b55d174f5c88020"
+    },
+    {
+      "path": "audio/cpp-blis-overlap/talker3-codec3/stream-4-run-3.wav",
+      "bytes": 1440044,
+      "sha256": "3ccb5d4e1b19a8b51bde950a4fbc36af56999f7d6e4a5e459b55d174f5c88020"
+    },
+    {
+      "path": "audio/cpp-blis-overlap/talker6-codec6/stream-4-run-1.wav",
+      "bytes": 1440044,
+      "sha256": "3ccb5d4e1b19a8b51bde950a4fbc36af56999f7d6e4a5e459b55d174f5c88020"
+    },
+    {
+      "path": "audio/cpp-blis-overlap/talker6-codec6/stream-4-run-2.wav",
+      "bytes": 1440044,
+      "sha256": "3ccb5d4e1b19a8b51bde950a4fbc36af56999f7d6e4a5e459b55d174f5c88020"
+    },
+    {
+      "path": "audio/cpp-blis-overlap/talker6-codec6/stream-4-run-3.wav",
+      "bytes": 1440044,
+      "sha256": "3ccb5d4e1b19a8b51bde950a4fbc36af56999f7d6e4a5e459b55d174f5c88020"
+    },
+    {
+      "path": "audio/cpp-cpu-overlap/talker3-codec3/stream-4-run-1.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-overlap/talker3-codec3/stream-4-run-2.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-overlap/talker3-codec3/stream-4-run-3.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-overlap/talker6-codec6/stream-4-run-1.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-overlap/talker6-codec6/stream-4-run-2.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-overlap/talker6-codec6/stream-4-run-3.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-serialized/talker3-codec3/stream-4-run-1.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-serialized/talker3-codec3/stream-4-run-2.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-serialized/talker3-codec3/stream-4-run-3.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-serialized/talker6-codec6/stream-4-run-1.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-serialized/talker6-codec6/stream-4-run-2.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-cpu-serialized/talker6-codec6/stream-4-run-3.wav",
+      "bytes": 1440044,
+      "sha256": "515d33a52c5bbf3f2354bcd8cd433ee23418ac134d35880e316358a72270230e"
+    },
+    {
+      "path": "audio/cpp-onemkl-overlap/talker3-codec3/stream-4-run-1.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-overlap/talker3-codec3/stream-4-run-2.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-overlap/talker3-codec3/stream-4-run-3.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-overlap/talker6-codec6/stream-4-run-1.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-overlap/talker6-codec6/stream-4-run-2.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-overlap/talker6-codec6/stream-4-run-3.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-openblas-overlap/talker3-codec3/stream-4-run-1.wav",
+      "bytes": 1432364,
+      "sha256": "3987b2d9062b6e22f4d014348eb5a18f156c2fa0a6bcb7d5b86aeb49bfa29f27"
+    },
+    {
+      "path": "audio/cpp-openblas-overlap/talker3-codec3/stream-4-run-2.wav",
+      "bytes": 1432364,
+      "sha256": "3987b2d9062b6e22f4d014348eb5a18f156c2fa0a6bcb7d5b86aeb49bfa29f27"
+    },
+    {
+      "path": "audio/cpp-openblas-overlap/talker3-codec3/stream-4-run-3.wav",
+      "bytes": 1432364,
+      "sha256": "3987b2d9062b6e22f4d014348eb5a18f156c2fa0a6bcb7d5b86aeb49bfa29f27"
+    },
+    {
+      "path": "audio/cpp-openblas-overlap/talker6-codec6/stream-4-run-1.wav",
+      "bytes": 1436204,
+      "sha256": "be98f3737f9245edd2091cb015604bdd9fc50c0e5b3711f6ba07278d7611d2fd"
+    },
+    {
+      "path": "audio/cpp-openblas-overlap/talker6-codec6/stream-4-run-2.wav",
+      "bytes": 1436204,
+      "sha256": "be98f3737f9245edd2091cb015604bdd9fc50c0e5b3711f6ba07278d7611d2fd"
+    },
+    {
+      "path": "audio/cpp-openblas-overlap/talker6-codec6/stream-4-run-3.wav",
+      "bytes": 1436204,
+      "sha256": "be98f3737f9245edd2091cb015604bdd9fc50c0e5b3711f6ba07278d7611d2fd"
+    },
+    {
+      "path": "input.txt",
+      "bytes": 543,
+      "sha256": "4374e293c9be760445f66825163b59a657383552efca8d3e1496ad312090c2fb"
+    }
+  ]
+}

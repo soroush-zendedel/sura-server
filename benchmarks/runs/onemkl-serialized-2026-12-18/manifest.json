@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "run_id": "onemkl-serialized-2026-12-18",
+  "publication": "local-only",
+  "voice_provenance": "Historical benchmark report identifies neutral reference; verify before publication",
+  "source_record": "docs/backend-benchmarks.md",
+  "artifacts": [
+    {
+      "path": "audio/cpp-onemkl-serialized/talker3-codec3/stream-4-run-1.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-serialized/talker3-codec3/stream-4-run-2.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-serialized/talker3-codec3/stream-4-run-3.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-serialized/talker6-codec6/stream-4-run-1.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-serialized/talker6-codec6/stream-4-run-2.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "audio/cpp-onemkl-serialized/talker6-codec6/stream-4-run-3.wav",
+      "bytes": 1397804,
+      "sha256": "115df1b25d6740ca0c5617a6ff3706dd937066f8832bf0c8d862200487e0dca5"
+    },
+    {
+      "path": "input.txt",
+      "bytes": 543,
+      "sha256": "4374e293c9be760445f66825163b59a657383552efca8d3e1496ad312090c2fb"
+    }
+  ]
+}

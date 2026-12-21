@@ -248,3 +248,6 @@ download hundreds of megabytes.
 3. Add model-backed service checks for audio framing, cancellation, disconnect,
    restart, and resource limits using the supported container configuration.
 4. Integrate and verify the Sura client against the documented protocol.
+
+The [first-release guide](first-release.md) describes the verified native
+source archive workflow. Docker packaging remains planned.

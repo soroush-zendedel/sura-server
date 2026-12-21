@@ -59,8 +59,8 @@ conditioning cache and a separate output directory:
 
 | Mode | Output | Audio duration | Verification |
 | --- | --- | ---: | --- |
-| `speaker_only` | [`default-sura-conversation-openblas-speaker-only`](../outputs/default-sura-conversation-openblas-speaker-only/) | 93.64 s | Metadata reports `backend=blas`, `reference_conditioning=speaker_only`; 11 profile changes, 12 silences, contiguous audio, `turn_complete`. |
-| `icl` | [`default-sura-conversation-openblas-icl`](../outputs/default-sura-conversation-openblas-icl/) | 101.40 s | Metadata reports `backend=blas`, `reference_conditioning=icl`; 11 profile changes, 12 silences, contiguous audio, `turn_complete`. |
+| `speaker_only` | local artifact `../outputs/default-sura-conversation-openblas-speaker-only/` (excluded from source) | 93.64 s | Metadata reports `backend=blas`, `reference_conditioning=speaker_only`; 11 profile changes, 12 silences, contiguous audio, `turn_complete`. |
+| `icl` | local artifact `../outputs/default-sura-conversation-openblas-icl/` (excluded from source) | 101.40 s | Metadata reports `backend=blas`, `reference_conditioning=icl`; 11 profile changes, 12 silences, contiguous audio, `turn_complete`. |
 
 The recorded metadata proves which mode ran and that the client sent the
 expected ordered segments. It does not measure speech content or naturalness.

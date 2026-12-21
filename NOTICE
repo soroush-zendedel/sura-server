@@ -1,0 +1,11 @@
+sura-server
+Copyright 2026 Soroush Zendedel
+
+Project-owned source code is licensed under Apache License 2.0.
+See LICENSE for the complete terms.
+
+Vendored qwentts.cpp and ggml retain their respective MIT licenses and
+copyright notices under third_party/qwentts.cpp/.
+The bundled personas/default/neutral.wav recording has separate terms
+in personas/default/LICENSE.md. The project source license does not
+replace those recording terms or any model weight license.

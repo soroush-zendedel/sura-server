@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "run_id": "compiler-overlap-2026-12-21",
+  "publication": "local-only",
+  "voice_provenance": "Historical benchmark report identifies neutral reference; verify before publication",
+  "source_record": "docs/backend-benchmarks.md",
+  "artifacts": [
+    {
+      "path": "audio/clang-blas/stream-4-run-1.wav",
+      "bytes": 491564,
+      "sha256": "4abd7362dee0f1cc68a4e4f5a89d891328c95cf82bf20d35977d848f3c2d5b81"
+    },
+    {
+      "path": "audio/clang-blas/stream-4-run-2.wav",
+      "bytes": 491564,
+      "sha256": "4abd7362dee0f1cc68a4e4f5a89d891328c95cf82bf20d35977d848f3c2d5b81"
+    },
+    {
+      "path": "audio/clang-blas/stream-4-run-3.wav",
+      "bytes": 491564,
+      "sha256": "4abd7362dee0f1cc68a4e4f5a89d891328c95cf82bf20d35977d848f3c2d5b81"
+    },
+    {
+      "path": "audio/clang-cpu/stream-4-run-1.wav",
+      "bytes": 514604,
+      "sha256": "81a0f5980d8a1541a228abef6332a180da6d0050281a815bcd01910da6b9eb39"
+    },
+    {
+      "path": "audio/clang-cpu/stream-4-run-2.wav",
+      "bytes": 514604,
+      "sha256": "81a0f5980d8a1541a228abef6332a180da6d0050281a815bcd01910da6b9eb39"
+    },
+    {
+      "path": "audio/clang-cpu/stream-4-run-3.wav",
+      "bytes": 514604,
+      "sha256": "81a0f5980d8a1541a228abef6332a180da6d0050281a815bcd01910da6b9eb39"
+    },
+    {
+      "path": "audio/gcc-blas/stream-4-run-1.wav",
+      "bytes": 476204,
+      "sha256": "6a58b2e789051047c07c4667c283c27fa0db932fcff171f7859376ccf8e92175"
+    },
+    {
+      "path": "audio/gcc-blas/stream-4-run-2.wav",
+      "bytes": 476204,
+      "sha256": "6a58b2e789051047c07c4667c283c27fa0db932fcff171f7859376ccf8e92175"
+    },
+    {
+      "path": "audio/gcc-blas/stream-4-run-3.wav",
+      "bytes": 476204,
+      "sha256": "6a58b2e789051047c07c4667c283c27fa0db932fcff171f7859376ccf8e92175"
+    },
+    {
+      "path": "audio/gcc-cpu/stream-4-run-1.wav",
+      "bytes": 506924,
+      "sha256": "5ace289f5475294b44060a1d5ddc6f8d0cf25e82a291f0cbd74607e17200a97d"
+    },
+    {
+      "path": "audio/gcc-cpu/stream-4-run-2.wav",
+      "bytes": 506924,
+      "sha256": "5ace289f5475294b44060a1d5ddc6f8d0cf25e82a291f0cbd74607e17200a97d"
+    },
+    {
+      "path": "audio/gcc-cpu/stream-4-run-3.wav",
+      "bytes": 506924,
+      "sha256": "5ace289f5475294b44060a1d5ddc6f8d0cf25e82a291f0cbd74607e17200a97d"
+    },
+    {
+      "path": "input.txt",
+      "bytes": 177,
+      "sha256": "2c4b8bff4741ac8f7dc0514e7daefb22bed675b6039f8c5e38c855651521ffff"
+    }
+  ]
+}

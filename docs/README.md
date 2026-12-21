@@ -71,3 +71,5 @@ checks.
 
 - [Future Rust engine scopes](rust-engine-scopes.md) describes the two paused
   engine experiments and their acceptance boundaries.
+
+- [First native source release](first-release.md) records scope, packaging and merge readiness.

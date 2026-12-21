@@ -16,6 +16,5 @@ See [build prerequisites](../build-and-packaging.md) for installation and
 
 When changing a pin, record its revision, license and verification. Inspect
 the libraries linked into the actual build, especially the BLAS provider.
-Keep model licenses with any separately selected weights. Review the
-standalone project's license separately from the parent application's
-license. This inventory does not grant distribution rights.
+Keep model licenses with any separately selected weights. Project-owned code uses [Apache-2.0](../../LICENSE). See the
+[distribution notice](../../NOTICE) for the separate dependency and voice terms. This inventory does not grant distribution rights.

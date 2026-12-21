@@ -61,4 +61,28 @@ jobs:
           shellcheck tools/*.sh
           docker run --network none --rm -i hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e < Dockerfile
           python3 tools/check-doc-links.py
+          python3 tests/test-benchmark-bundle.py
           pymarkdown -d MD013 scan CONTRIBUTING.md SECURITY.md docs/architecture docs/development docs/decisions
+
+  source-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libboost-system-dev libboost-json-dev python3
+      - run: |
+          python3 tests/test-source-archive.py
+          python3 tools/source-archive.py --output build/dist/sura-server-source.tar.gz
+          mkdir -p build/archive-check
+          tar -xzf build/dist/sura-server-source.tar.gz -C build/archive-check
+      - working-directory: build/archive-check/sura-server
+        run: |
+          cmake --preset release
+          cmake --build --preset release
+          ctest --preset release --output-on-failure
+          python3 tests/test-benchmark-bundle.py
+          build/release/sura-server --help

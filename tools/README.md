@@ -399,7 +399,7 @@ python3 tools/streaming-benchmark.py \
   --stream-frames 4 \
   --backend cpu \
   --repetitions 3 \
-  --output-dir "$BENCH_ROOT/outputs/benchmarks/manual-cpu-3x3"
+  --output-dir "$BENCH_ROOT/benchmarks/work/manual-cpu-3x3"
 ```
 
 Supported stream widths are `1`, `2`, `4`, and `8`. Supported explicit
@@ -419,7 +419,7 @@ python3 tools/streaming-benchmark.py \
   --text "Hello there. This is a short streaming benchmark." \
   --seed 41 --threads 3 --codec-threads 3 --stream-frames 4 \
   --backend cpu --synchronous-codec --repetitions 3 \
-  --output-dir "$BENCH_ROOT/outputs/benchmarks/manual-cpu-serialized-3x3"
+  --output-dir "$BENCH_ROOT/benchmarks/work/manual-cpu-serialized-3x3"
 ```
 
 Choose a new output directory for each independent experiment. The individual
@@ -444,7 +444,7 @@ python3 tools/run-cpp-backend-matrix.py \
   --codec "$CODEC" \
   --ref-wav "$REF_WAV" \
   --text-file "$TEXT_FILE" \
-  --output-dir "$BENCH_ROOT/outputs/benchmarks/backend-matrix" \
+  --output-dir "$BENCH_ROOT/benchmarks/work/backend-matrix" \
   --repetitions 3 \
   --stream-frames 4 \
   --thread-counts 3 6
@@ -465,21 +465,21 @@ matching CLI option:
 python3 tools/run-cpp-backend-matrix.py --backend openblas --mode overlap \
   --openblas-cli "$BENCH_ROOT/build-openblas/qwen-tts" \
   --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
-  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/outputs/benchmarks/openblas" \
+  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/benchmarks/work/openblas" \
   --repetitions 3 --stream-frames 4 --thread-counts 3 6
 
 # Only serialized CPU runs:
 python3 tools/run-cpp-backend-matrix.py --backend cpu --mode serialized \
   --cpu-cli "$BENCH_ROOT/build-cpu/qwen-tts" \
   --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
-  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/outputs/benchmarks/cpu-serialized" \
+  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/benchmarks/work/cpu-serialized" \
   --repetitions 3 --stream-frames 4 --thread-counts 3 6
 
 # Only BLIS serialized at 3+3 workers:
 python3 tools/run-cpp-backend-matrix.py --backend blis --mode serialized \
   --blis-cli "$BENCH_ROOT/build-blis/qwen-tts" \
   --model "$TALKER" --codec "$CODEC" --ref-wav "$REF_WAV" \
-  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/outputs/benchmarks/blis-serialized" \
+  --text-file "$TEXT_FILE" --output-dir "$BENCH_ROOT/benchmarks/work/blis-serialized" \
   --repetitions 3 --stream-frames 4 --thread-counts 3
 ```
 
@@ -492,7 +492,7 @@ intentionally changed.
 The matrix output is grouped as follows:
 
 ```text
-outputs/benchmarks/backend-matrix/
+benchmarks/work/backend-matrix/
   cpp-blis-overlap/...
 ```
 
@@ -513,7 +513,7 @@ python3 tools/python-sura-benchmark.py \
   --sura /path/to/sura-venv/bin/sura \
   --config /path/to/sura-config.toml \
   --text "$TEXT_FILE" \
-  --output "$BENCH_ROOT/outputs/benchmarks/python-sura/long-text.wav" \
+  --output "$BENCH_ROOT/benchmarks/work/python-sura/long-text.wav" \
   --threads 4 \
   --codec-threads 6 \
   --stream-frames 4 \
@@ -600,3 +600,36 @@ Record the build, selected CPU set, model pair, backend, execution mode and
 queue limits with the results. Compare the same input and report sample
 counts because output length varies. For cancellation, concurrency and
 disconnects run the full acceptance command separately.
+
+
+## Portable benchmark artifacts
+
+See the [benchmark catalog](../benchmarks/README.md) for source summaries and
+the local bundle structure. Existing reports retain their original
+measurements. The archived runs were copied without rerunning inference.
+Original output directories are preserved.
+
+```sh
+python3 tools/benchmark-bundle.py verify benchmarks/runs/compiler-overlap-2026-12-21
+python3 tools/benchmark-bundle.py export benchmarks/runs/compiler-overlap-2026-12-21 \
+  --archive benchmarks/archives/compiler-overlap-2026-12-21.zip
+python3 tests/test-benchmark-bundle.py
+```
+
+A clean source checkout has summaries and manifests. Export requires the
+local report and inventoried artifacts. Archive creation refuses overwrites.
+Nothing is uploaded. Review audio provenance before publishing.
+New benchmark commands should write under `benchmarks/work/<run-id>/`.
+Keep regular playback and other development output under `outputs/`.
+
+
+## Export a native source preview
+
+```sh
+python3 tools/source-archive.py --ref HEAD --output build/dist/sura-server-source.tar.gz
+```
+
+This exports a committed C++ revision and verifies its licenses and contents.
+It does not include pending edits and does not upload anything. See the
+[first-release procedure](../docs/first-release.md) for extracted-build checks
+and publication boundaries.

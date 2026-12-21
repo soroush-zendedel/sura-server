@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "run_id": "rust-cpp-long-seed42",
+  "publication": "local-only",
+  "voice_provenance": "Historical benchmark report identifies neutral reference; verify before publication",
+  "source_record": "experiment/rust-server checkpoint e27dc30",
+  "artifacts": [
+    {
+      "path": "audio/cpp-round-1-turn-1.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-1-turn-2.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-1-turn-3.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-2-turn-1.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-2-turn-2.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-2-turn-3.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-3-turn-1.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-3-turn-2.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/cpp-round-3-turn-3.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-1-turn-1.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-1-turn-2.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-1-turn-3.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-2-turn-1.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-2-turn-2.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-2-turn-3.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-3-turn-1.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-3-turn-2.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "audio/rust-round-3-turn-3.wav",
+      "bytes": 1255724,
+      "sha256": "3ab2cc74df511b22698b435babd502e1b8ade657d887fe8f961a588d1cd1ed62"
+    },
+    {
+      "path": "input.txt",
+      "bytes": 543,
+      "sha256": "4374e293c9be760445f66825163b59a657383552efca8d3e1496ad312090c2fb"
+    },
+    {
+      "path": "results.json",
+      "bytes": 7959,
+      "sha256": "9547dc028f109e0e3da0786b11ea979ebdb9267db0362b54d23dd54e1f5c46f6"
+    }
+  ]
+}
