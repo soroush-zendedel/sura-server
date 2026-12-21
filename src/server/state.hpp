@@ -91,7 +91,8 @@ struct SharedServer {
     std::size_t debug_observers = 0;
 
     ~SharedServer() {
-        if (cache_refresh_thread.joinable()) cache_refresh_thread.join();
+        if (cache_refresh_thread.joinable())
+            cache_refresh_thread.join();
     }
 };
 

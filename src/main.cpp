@@ -8,10 +8,12 @@
 
 namespace {
 volatile std::sig_atomic_t stop_requested = 0;
-void request_stop(int) { stop_requested = 1; }
+void request_stop(int) {
+    stop_requested = 1;
+}
 } // namespace
 
-int main(int argc, char ** argv) {
+int main(int argc, char **argv) {
     using namespace sura_server;
     try {
         const auto config = parse_args(argc, argv);
@@ -33,8 +35,7 @@ int main(int argc, char ** argv) {
                   << (config.runtime.backend == Backend::blas ? "blas" : "cpu")
                   << " reference_conditioning=" << server->reference_conditioning << '\n';
 
-        while (!stop_requested &&
-               !restart_requested.load(std::memory_order_relaxed)) {
+        while (!stop_requested && !restart_requested.load(std::memory_order_relaxed)) {
             beast::error_code ec;
             tcp::socket socket(ioc);
             acceptor.accept(socket, ec);
@@ -42,7 +43,8 @@ int main(int argc, char ** argv) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 continue;
             }
-            if (ec) throw beast::system_error(ec);
+            if (ec)
+                throw beast::system_error(ec);
             if (server->connections.load(std::memory_order_relaxed) >= kMaxConnections) {
                 socket.shutdown(tcp::socket::shutdown_both, ec);
                 socket.close(ec);
@@ -59,31 +61,37 @@ int main(int argc, char ** argv) {
             session->start();
             if (sessions.size() > 128) {
                 sessions.erase(std::remove_if(sessions.begin(), sessions.end(),
-                    [](const auto & weak) { return weak.expired(); }), sessions.end());
+                                              [](const auto & weak) { return weak.expired(); }),
+                               sessions.end());
             }
         }
         const bool restart = restart_requested.load(std::memory_order_relaxed);
-        if (restart) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        if (restart)
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
         acceptor.close();
-        for (auto & weak : sessions) if (auto session = weak.lock()) session->shutdown();
+        for (auto & weak : sessions)
+            if (auto session = weak.lock())
+                session->shutdown();
         while (server->connections.load(std::memory_order_relaxed) != 0 ||
                server->active_workers.load(std::memory_order_relaxed) != 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
         work_guard.reset();
         ioc.stop();
-        for (auto & thread : io_threads) thread.join();
+        for (auto & thread : io_threads)
+            thread.join();
         if (restart) {
             std::cerr << "sura-server restarting with current configuration\n";
             std::vector<std::string> arguments;
-            for (int i = 0; i < argc; ++i) arguments.emplace_back(argv[i]);
+            for (int i = 0; i < argc; ++i)
+                arguments.emplace_back(argv[i]);
             {
                 std::lock_guard<std::mutex> lock(restart_args_mutex);
-                arguments.insert(arguments.end(), restart_args.begin(),
-                                 restart_args.end());
+                arguments.insert(arguments.end(), restart_args.begin(), restart_args.end());
             }
             std::vector<char *> raw_arguments;
-            for (auto & argument : arguments) raw_arguments.push_back(argument.data());
+            for (auto & argument : arguments)
+                raw_arguments.push_back(argument.data());
             raw_arguments.push_back(nullptr);
             execv("/proc/self/exe", raw_arguments.data());
             std::cerr << "sura-server restart failed: execv returned\n";

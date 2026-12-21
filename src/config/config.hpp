@@ -32,6 +32,6 @@ struct ServerConfig {
 
 void persist_runtime_settings(const std::map<std::string, std::string> & updates);
 std::string absolute_config_path(const std::string & value);
-ServerConfig parse_args(int argc, char ** argv);
+ServerConfig parse_args(int argc, char **argv);
 
 } // namespace sura_server

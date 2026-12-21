@@ -39,13 +39,13 @@ struct CoreLimits {
 // Share one gate among connection cores to enforce one active inference turn
 // per resident model context. The lock protects admission across event loops.
 class InferenceAdmission {
-public:
+  public:
     bool try_acquire(std::uint64_t owner);
     void release(std::uint64_t owner) noexcept;
     bool try_acquire_maintenance();
     void release_maintenance() noexcept;
 
-private:
+  private:
     std::mutex mutex_;
     std::uint64_t owner_ = 0;
     bool maintenance_ = false;
@@ -54,12 +54,15 @@ private:
 // Transport-independent control/state core. WebSocket parsing, persona
 // lookup, inference, and binary audio framing are intentionally outside it.
 class ProtocolCore {
-public:
-    explicit ProtocolCore(CoreLimits limits = {},
-                          std::shared_ptr<InferenceAdmission> admission = {});
+  public:
+    explicit ProtocolCore(CoreLimits limits = {}, std::shared_ptr<InferenceAdmission> admission = {});
 
-    void set_service_state(ServiceState state) noexcept { service_state_ = state; }
-    ServiceState service_state() const noexcept { return service_state_; }
+    void set_service_state(ServiceState state) noexcept {
+        service_state_ = state;
+    }
+    ServiceState service_state() const noexcept {
+        return service_state_;
+    }
 
     CoreStatus start(const std::string & turn_id);
     CoreStatus append_text(const std::string & turn_id, const std::string & text);
@@ -75,9 +78,11 @@ public:
     std::optional<std::string> take_text(const std::string & turn_id);
     std::optional<TurnState> turn_state(const std::string & turn_id) const;
     std::optional<std::string> active_turn_id() const;
-    std::size_t pending_text_bytes() const noexcept { return pending_text_bytes_; }
+    std::size_t pending_text_bytes() const noexcept {
+        return pending_text_bytes_;
+    }
 
-private:
+  private:
     struct Turn {
         TurnState state = TurnState::active;
         std::deque<std::string> text;
@@ -97,7 +102,7 @@ private:
     std::size_t pending_text_bytes_ = 0;
 };
 
-const char * to_string(CoreStatus status) noexcept;
-const char * to_string(TurnState state) noexcept;
+const char *to_string(CoreStatus status) noexcept;
+const char *to_string(TurnState state) noexcept;
 
 } // namespace sura_server

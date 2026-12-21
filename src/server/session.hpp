@@ -1,7 +1,7 @@
 #pragma once
 
-#include "server/state.hpp"
 #include "protocol/audio_framing.hpp"
+#include "server/state.hpp"
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
 #include <boost/json.hpp>
@@ -49,34 +49,35 @@ json::object error_event(std::string code, std::string message, const std::strin
 // The strand owns the protocol core, outgoing queue and socket writes.
 // The worker posts owned frames back to it after reserving byte capacity.
 class Session : public std::enable_shared_from_this<Session> {
-public:
+  public:
     Session(tcp::socket socket, std::shared_ptr<SharedServer> server, net::io_context & ioc)
         : ws_(std::move(socket)), strand_(net::make_strand(ioc)), debug_timer_(strand_),
-          server_(std::move(server)),
-          core_(server_->limits, server_->admission) {
+          server_(std::move(server)), core_(server_->limits, server_->admission) {
         core_.set_service_state(server_->ready ? ServiceState::ready : ServiceState::loading);
         ws_.read_message_max(kMaxMessageBytes);
     }
 
-void start();
-void shutdown();
+    void start();
+    void shutdown();
 
-private:
-void respond_http(http::status status, std::string body);
-void read();
-void handle_json(const std::string & body);
-void launch_worker(const std::shared_ptr<TurnWork> & task);
-void run_turn(const std::shared_ptr<TurnWork> & task);
-bool reserve_audio(std::size_t bytes);
-void release_audio(std::size_t bytes);
-void worker_finished(const std::shared_ptr<TurnWork> & task, int status, std::string failure);
-void maybe_finish_cancel();
-void drop_audio(const std::string & id);
-void enqueue_json(json::object event);
-void write();
-void write_debug_snapshot();
-    std::string current_id() const { return current_ ? current_->id : std::string{}; }
-void close();
+  private:
+    void respond_http(http::status status, std::string body);
+    void read();
+    void handle_json(const std::string & body);
+    void launch_worker(const std::shared_ptr<TurnWork> & task);
+    void run_turn(const std::shared_ptr<TurnWork> & task);
+    bool reserve_audio(std::size_t bytes);
+    void release_audio(std::size_t bytes);
+    void worker_finished(const std::shared_ptr<TurnWork> & task, int status, std::string failure);
+    void maybe_finish_cancel();
+    void drop_audio(const std::string & id);
+    void enqueue_json(json::object event);
+    void write();
+    void write_debug_snapshot();
+    std::string current_id() const {
+        return current_ ? current_->id : std::string{};
+    }
+    void close();
 
     websocket::stream<tcp::socket> ws_;
     net::strand<net::io_context::executor_type> strand_;

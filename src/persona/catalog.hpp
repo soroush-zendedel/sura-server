@@ -19,8 +19,7 @@ struct VoiceProfile {
     VoiceConditioning conditioning;
 };
 
-using PersonaMap = std::map<std::string,
-    std::map<std::string, std::shared_ptr<VoiceProfile>>>;
+using PersonaMap = std::map<std::string, std::map<std::string, std::shared_ptr<VoiceProfile>>>;
 
 struct PersonaAssets {
     PersonaMap personas;

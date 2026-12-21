@@ -1,0 +1,15 @@
+BasedOnStyle: LLVM
+Standard: c++17
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 110
+PointerAlignment: Right
+ReferenceAlignment: Middle
+DerivePointerAlignment: false
+SortIncludes: CaseSensitive
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+IndentCaseLabels: true
+NamespaceIndentation: None
+InsertNewlineAtEOF: true

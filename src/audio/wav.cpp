@@ -14,18 +14,21 @@ std::vector<float> read_reference_wav(const std::string & path) {
         throw std::runtime_error("reference WAV is unavailable or exceeds the 20 MiB limit");
     }
     std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot open reference WAV");
+    if (!file)
+        throw std::runtime_error("cannot open reference WAV");
     std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(file)), {});
     if (data.size() < 44 || std::string(data.begin(), data.begin() + 4) != "RIFF" ||
         std::string(data.begin() + 8, data.begin() + 12) != "WAVE") {
         throw std::runtime_error("reference must be a RIFF/WAVE PCM16 file");
     }
     auto u16 = [&data](std::size_t i) -> std::uint16_t {
-        if (i + 2 > data.size()) throw std::runtime_error("truncated WAV header");
+        if (i + 2 > data.size())
+            throw std::runtime_error("truncated WAV header");
         return static_cast<std::uint16_t>(data[i] | (std::uint16_t(data[i + 1]) << 8));
     };
     auto u32 = [&data](std::size_t i) -> std::uint32_t {
-        if (i + 4 > data.size()) throw std::runtime_error("truncated WAV header");
+        if (i + 4 > data.size())
+            throw std::runtime_error("truncated WAV header");
         return std::uint32_t(data[i]) | (std::uint32_t(data[i + 1]) << 8) |
                (std::uint32_t(data[i + 2]) << 16) | (std::uint32_t(data[i + 3]) << 24);
     };
@@ -36,9 +39,11 @@ std::vector<float> read_reference_wav(const std::string & path) {
         const std::string chunk(data.begin() + pos, data.begin() + pos + 4);
         const std::size_t size = u32(pos + 4);
         const std::size_t start = pos + 8;
-        if (size > data.size() - start) throw std::runtime_error("truncated WAV chunk");
+        if (size > data.size() - start)
+            throw std::runtime_error("truncated WAV chunk");
         if (chunk == "fmt ") {
-            if (size < 16) throw std::runtime_error("invalid WAV format chunk");
+            if (size < 16)
+                throw std::runtime_error("invalid WAV format chunk");
             format = u16(start);
             channels = u16(start + 2);
             rate = u32(start + 4);

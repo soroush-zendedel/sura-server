@@ -10,20 +10,25 @@ namespace sura_server {
 namespace {
 std::string read_transcript(const std::filesystem::path & path) {
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec) || ec) return {};
+    if (!std::filesystem::exists(path, ec) || ec)
+        return {};
     const auto size = std::filesystem::file_size(path, ec);
-    if (ec || size > 16 * 1024) throw std::runtime_error("persona transcript exceeds 16 KiB");
+    if (ec || size > 16 * 1024)
+        throw std::runtime_error("persona transcript exceeds 16 KiB");
     std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot read persona transcript");
+    if (!file)
+        throw std::runtime_error("cannot read persona transcript");
     return std::string(std::istreambuf_iterator<char>(file), {});
 }
 
 std::set<std::string> read_emotion_catalog(const std::filesystem::path & path) {
     std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("persona catalog is unavailable");
+    if (!file)
+        throw std::runtime_error("persona catalog is unavailable");
     const std::string data(std::istreambuf_iterator<char>(file), {});
     const auto parsed = boost::json::parse(data);
-    if (!parsed.is_object()) throw std::runtime_error("persona catalog must be a JSON object");
+    if (!parsed.is_object())
+        throw std::runtime_error("persona catalog must be a JSON object");
     const auto & object = parsed.as_object();
     const auto emotions_it = object.find("emotion_ids");
     if (emotions_it == object.end() || !emotions_it->value().is_array())
@@ -41,12 +46,15 @@ std::set<std::string> read_emotion_catalog(const std::filesystem::path & path) {
 
 std::map<std::string, std::string> read_reference_texts(const std::filesystem::path & path) {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec) || ec) return {};
+    if (!std::filesystem::is_regular_file(path, ec) || ec)
+        return {};
     std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("cannot read persona reference_texts.json");
+    if (!file)
+        throw std::runtime_error("cannot read persona reference_texts.json");
     const std::string data(std::istreambuf_iterator<char>(file), {});
     const auto parsed = boost::json::parse(data);
-    if (!parsed.is_object()) throw std::runtime_error("reference_texts.json must be a JSON object");
+    if (!parsed.is_object())
+        throw std::runtime_error("reference_texts.json must be a JSON object");
     std::map<std::string, std::string> result;
     for (const auto & item : parsed.as_object()) {
         if (!item.value().is_string())
@@ -63,12 +71,12 @@ std::string profile_transcript(const std::filesystem::path & wav,
                                const std::map<std::string, std::string> & manifest) {
     const auto id = wav.stem().string();
     const auto found = manifest.find(id);
-    if (found != manifest.end()) return found->second;
+    if (found != manifest.end())
+        return found->second;
     auto text_path = wav;
     text_path.replace_extension(".txt");
     return read_transcript(text_path);
 }
-
 
 } // namespace
 
@@ -80,12 +88,14 @@ PersonaAssets discover_persona_assets(const std::filesystem::path & root,
     if (std::filesystem::is_directory(root, ec) && !ec) {
         assets.emotion_catalog = read_emotion_catalog(root / "catalog.json");
         for (const auto & persona_entry : std::filesystem::directory_iterator(root)) {
-            if (!persona_entry.is_directory()) continue;
+            if (!persona_entry.is_directory())
+                continue;
             const auto persona_id = persona_entry.path().filename().string();
             auto & profiles = assets.personas[persona_id];
             const auto reference_texts = read_reference_texts(persona_entry.path() / "reference_texts.json");
             for (const auto & profile_entry : std::filesystem::directory_iterator(persona_entry.path())) {
-                if (!profile_entry.is_regular_file() || profile_entry.path().extension() != ".wav") continue;
+                if (!profile_entry.is_regular_file() || profile_entry.path().extension() != ".wav")
+                    continue;
                 const auto profile_id = profile_entry.path().stem().string();
                 if (assets.emotion_catalog.find(profile_id) == assets.emotion_catalog.end())
                     throw std::runtime_error("persona WAV uses an emotion absent from catalog.json");

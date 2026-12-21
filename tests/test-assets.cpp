@@ -1,5 +1,5 @@
-#include "check.hpp"
 #include "audio/wav.hpp"
+#include "check.hpp"
 #include "persona/cache.hpp"
 #include "persona/catalog.hpp"
 
@@ -16,7 +16,8 @@ struct Fixture {
     fs::path root;
     Fixture() {
         auto pattern = (fs::temp_directory_path() / "sura-assets-XXXXXX").string();
-        if (!mkdtemp(pattern.data())) throw std::runtime_error("cannot create test directory");
+        if (!mkdtemp(pattern.data()))
+            throw std::runtime_error("cannot create test directory");
         root = pattern;
     }
     ~Fixture() {
@@ -24,7 +25,7 @@ struct Fixture {
         fs::remove_all(root, ignored);
     }
 };
-}
+} // namespace
 
 int main(int argc, char **argv) {
     CHECK(argc == 2);
@@ -66,7 +67,7 @@ int main(int argc, char **argv) {
     try {
         read_reference_wav(wav);
         CHECK(false);
-    } catch (const std::runtime_error &error) {
+    } catch (const std::runtime_error & error) {
         CHECK(std::string(error.what()).find("RIFF") != std::string::npos);
     }
 }

@@ -16,7 +16,6 @@ struct Outgoing {
 };
 
 constexpr std::size_t kAudioHeaderBytes = 11;
-Outgoing make_audio_frame(const std::string & id, std::uint32_t sequence,
-                              const float * samples, int count);
+Outgoing make_audio_frame(const std::string & id, std::uint32_t sequence, const float *samples, int count);
 
 } // namespace sura_server

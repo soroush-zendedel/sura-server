@@ -17,19 +17,20 @@ std::mutex & initialization_mutex() {
     return mutex;
 }
 
-bool should_cancel(void * user_data) {
+bool should_cancel(void *user_data) {
     return static_cast<const std::atomic<bool> *>(user_data)->load(std::memory_order_relaxed);
 }
 
 struct AudioCallbackContext {
-    const std::atomic<bool> * cancel;
-    const std::function<bool(const float *, int)> * callback;
+    const std::atomic<bool> *cancel;
+    const std::function<bool(const float *, int)> *callback;
     bool failed = false;
 };
 
-bool forward_audio(const float * samples, int n_samples, void * user_data) {
-    auto * context = static_cast<AudioCallbackContext *>(user_data);
-    if (context->cancel->load(std::memory_order_relaxed)) return false;
+bool forward_audio(const float *samples, int n_samples, void *user_data) {
+    auto *context = static_cast<AudioCallbackContext *>(user_data);
+    if (context->cancel->load(std::memory_order_relaxed))
+        return false;
     try {
         return (*context->callback)(samples, n_samples);
     } catch (...) {
@@ -39,15 +40,15 @@ bool forward_audio(const float * samples, int n_samples, void * user_data) {
 }
 
 class BackendEnvironment {
-public:
+  public:
     explicit BackendEnvironment(Backend backend) {
-        const char * old_value = std::getenv("GGML_BACKEND");
+        const char *old_value = std::getenv("GGML_BACKEND");
         had_old_value_ = old_value != nullptr;
         if (had_old_value_) {
             old_value_ = old_value;
         }
 
-        const char * selected = backend == Backend::blas ? "BLAS" : "CPU";
+        const char *selected = backend == Backend::blas ? "BLAS" : "CPU";
 #if defined(_WIN32)
         if (_putenv_s("GGML_BACKEND", selected) != 0) {
             throw std::runtime_error("could not set GGML_BACKEND for qwentts.cpp initialization");
@@ -74,18 +75,19 @@ public:
     BackendEnvironment(const BackendEnvironment &) = delete;
     BackendEnvironment & operator=(const BackendEnvironment &) = delete;
 
-private:
+  private:
     bool had_old_value_ = false;
     std::string old_value_;
 };
 
 class CodecExecutionEnvironment {
-public:
+  public:
     explicit CodecExecutionEnvironment(ExecutionMode mode) {
-        const char * old_value = std::getenv("QWEN_CODEC_SYNC");
+        const char *old_value = std::getenv("QWEN_CODEC_SYNC");
         had_old_value_ = old_value != nullptr;
-        if (had_old_value_) old_value_ = old_value;
-        const char * value = mode == ExecutionMode::serialized ? "1" : "0";
+        if (had_old_value_)
+            old_value_ = old_value;
+        const char *value = mode == ExecutionMode::serialized ? "1" : "0";
 #if defined(_WIN32)
         if (_putenv_s("QWEN_CODEC_SYNC", value) != 0)
             throw std::runtime_error("could not set QWEN_CODEC_SYNC for qwentts.cpp initialization");
@@ -98,11 +100,14 @@ public:
 #if defined(_WIN32)
         _putenv_s("QWEN_CODEC_SYNC", had_old_value_ ? old_value_.c_str() : "");
 #else
-        if (had_old_value_) setenv("QWEN_CODEC_SYNC", old_value_.c_str(), 1);
-        else unsetenv("QWEN_CODEC_SYNC");
+        if (had_old_value_)
+            setenv("QWEN_CODEC_SYNC", old_value_.c_str(), 1);
+        else
+            unsetenv("QWEN_CODEC_SYNC");
 #endif
     }
-private:
+
+  private:
     bool had_old_value_ = false;
     std::string old_value_;
 };
@@ -111,7 +116,7 @@ private:
 
 RuntimeConfig RuntimeConfig::from_environment() {
     RuntimeConfig config;
-    const char * value = std::getenv("SURA_BACKEND");
+    const char *value = std::getenv("SURA_BACKEND");
     if (value == nullptr || *value == '\0' || std::string(value) == "cpu") {
         config.backend = Backend::cpu;
     } else if (std::string(value) == "blas") {
@@ -119,12 +124,13 @@ RuntimeConfig RuntimeConfig::from_environment() {
     } else {
         throw std::invalid_argument("SURA_BACKEND must be 'cpu' or 'blas'");
     }
-    const char * execution = std::getenv("SURA_EXECUTION_MODE");
+    const char *execution = std::getenv("SURA_EXECUTION_MODE");
     if (execution == nullptr || *execution == '\0' || std::string(execution) == "overlap")
         config.execution_mode = ExecutionMode::overlap;
     else if (std::string(execution) == "serialized")
         config.execution_mode = ExecutionMode::serialized;
-    else throw std::invalid_argument("SURA_EXECUTION_MODE must be 'overlap' or 'serialized'");
+    else
+        throw std::invalid_argument("SURA_EXECUTION_MODE must be 'overlap' or 'serialized'");
     return config;
 }
 
@@ -145,11 +151,8 @@ NativeRuntime & NativeRuntime::operator=(NativeRuntime && other) noexcept {
     return *this;
 }
 
-void NativeRuntime::initialize(const RuntimeConfig & config,
-                               const std::string & talker_path,
-                               const std::string & codec_path,
-                               int cpu_threads,
-                               int stream_frames,
+void NativeRuntime::initialize(const RuntimeConfig & config, const std::string & talker_path,
+                               const std::string & codec_path, int cpu_threads, int stream_frames,
                                int codec_threads) {
     if (context_ != nullptr) {
         throw std::logic_error("native runtime is already initialized");
@@ -160,7 +163,8 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
     if (cpu_threads < 0) {
         throw std::invalid_argument("cpu_threads must be zero (automatic) or positive");
     }
-    if (stream_frames != 0 && stream_frames != 1 && stream_frames != 2 && stream_frames != 4 && stream_frames != 8) {
+    if (stream_frames != 0 && stream_frames != 1 && stream_frames != 2 && stream_frames != 4 &&
+        stream_frames != 8) {
         throw std::invalid_argument("stream_frames must be zero (automatic) or one of 1, 2, 4, 8");
     }
     if (codec_threads < 0) {
@@ -181,10 +185,9 @@ void NativeRuntime::initialize(const RuntimeConfig & config,
 
     context_ = qt_init(&params);
     if (context_ == nullptr) {
-        const char * error = qt_last_error();
-        throw std::runtime_error(error != nullptr && *error != '\0'
-                                     ? error
-                                     : "qwentts.cpp initialization failed");
+        const char *error = qt_last_error();
+        throw std::runtime_error(error != nullptr && *error != '\0' ? error
+                                                                    : "qwentts.cpp initialization failed");
     }
     reference_conditioning_ = config.reference_conditioning;
 }
@@ -198,13 +201,12 @@ int NativeRuntime::num_codebooks() const noexcept {
 }
 
 std::string NativeRuntime::version() const {
-    const auto * value = qt_version();
+    const auto *value = qt_version();
     return value ? value : "unknown";
 }
 
 bool NativeRuntime::extract_voice_conditioning(const std::vector<float> & reference_audio_24k,
-                                               VoiceConditioning & conditioning,
-                                               std::string & error) {
+                                               VoiceConditioning & conditioning, std::string & error) {
     if (!context_ || reference_audio_24k.empty()) {
         error = "native runtime and reference audio are required";
         return false;
@@ -213,13 +215,12 @@ bool NativeRuntime::extract_voice_conditioning(const std::vector<float> & refere
     const auto status = qt_extract_voice_ref(context_, reference_audio_24k.data(),
                                              static_cast<int>(reference_audio_24k.size()), &native);
     if (status != QT_STATUS_OK) {
-        const char * native_error = qt_last_error();
+        const char *native_error = qt_last_error();
         error = native_error && *native_error ? native_error : "voice reference extraction failed";
         qt_voice_ref_free(&native);
         return false;
     }
-    conditioning.speaker_embedding.assign(native.ref_spk_emb,
-                                           native.ref_spk_emb + native.ref_spk_dim);
+    conditioning.speaker_embedding.assign(native.ref_spk_emb, native.ref_spk_emb + native.ref_spk_dim);
     const auto code_count = static_cast<std::size_t>(native.num_codebooks) * native.ref_T;
     conditioning.codes.assign(native.ref_codes, native.ref_codes + code_count);
     conditioning.codebooks = native.num_codebooks;
@@ -228,8 +229,7 @@ bool NativeRuntime::extract_voice_conditioning(const std::vector<float> & refere
     return true;
 }
 
-int NativeRuntime::synthesize_stream(const std::string & text,
-                                     const VoiceConditioning & conditioning,
+int NativeRuntime::synthesize_stream(const std::string & text, const VoiceConditioning & conditioning,
                                      const std::string & reference_transcript,
                                      const std::atomic<bool> & cancel_requested,
                                      const std::function<bool(const float *, int)> & on_audio,
@@ -267,7 +267,7 @@ int NativeRuntime::synthesize_stream(const std::string & text,
     const auto status = qt_synthesize(context_, &params, &output);
     qt_audio_free(&output);
     if (status != QT_STATUS_OK) {
-        const char * native_error = qt_last_error();
+        const char *native_error = qt_last_error();
         error = callback_context.failed
                     ? "audio callback failed"
                     : (native_error != nullptr && *native_error != '\0' ? native_error : "synthesis failed");
