@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.1
 
 - Added a user uninstaller with explicit, confirmed options for removing
   configured models and personas.

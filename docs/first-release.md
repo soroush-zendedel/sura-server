@@ -2,8 +2,9 @@
 
 The release workflow builds and verifies a Linux x86_64 binary archive from a
 version tag on `main`, then publishes the archive and its SHA-256 file as a
-GitHub release. The Yalda prerelease is published as [`yalda`
+GitHub release. The initial Yalda prerelease is [`yalda`
 (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
+The current regular release is [`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
 The [README](../README.md) defines supported behavior.
 
 ## Included scope
@@ -34,13 +35,13 @@ on `main`, then push an annotated `v*` tag at a reviewed `main` commit. A
 `main` history and publishes only when the full checks, packaging and archive
 smoke tests pass.
 
-For example, the next regular version could be tagged with:
+For example, a later regular version could be tagged with:
 
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.1.1 -m "sura-server v0.1.1"
-git push origin v0.1.1
+git tag -a v0.1.2 -m "sura-server v0.1.2"
+git push origin v0.1.2
 ```
 
 Pushing a version tag starts public release publication after CI passes.
@@ -87,7 +88,8 @@ package smoke check, not a published release.
 
 The pushed `main` commit `4609dd6` passed all Native checks on GitHub. The
 `v0.1.0-yalda.1` tagged run passed its build, quality, source-preview and Linux
-release jobs. GitHub published the archive and checksum. Both assets were
-downloaded from the release and the archive checksum matched. Docker/Compose
+release jobs. The `v0.1.1` run also passed all required jobs and published a
+regular release with the uninstaller. Its archive and checksum were downloaded;
+the checksum matched, and an install/uninstall smoke check passed. Docker/Compose
 remain placeholders, and this does not claim completion of the planned Docker
 product or full Sura-client integration.

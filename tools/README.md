@@ -645,7 +645,8 @@ python3 tests/test-linux-launcher.py
 The launcher also works in its staged binary-package layout. See
 [Linux configuration](../docs/linux-launcher.md) for default directories,
 environment precedence and unattended operation. The versioned binary release
-workflow has published the Yalda prerelease, `v0.1.0-yalda.1`.
+workflow has published the Yalda prerelease and the current regular release,
+`v0.1.1`.
 
 ## Install a Linux user command
 

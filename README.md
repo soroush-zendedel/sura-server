@@ -15,8 +15,9 @@ requirements source of truth.
 The project now has a tagged-release workflow for an Ubuntu 24.04 x86_64
 binary archive. The archive bundles the executable, launcher, installer,
 project runtime libraries, license notices and offline default persona.
-Model weights are not included. The Yalda prerelease is published as
-[`yalda` (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
+Model weights are not included. The current release is
+[`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1);
+the initial Yalda prerelease is also available.
 See the [release guide](docs/first-release.md).
 
 ## Start here
@@ -826,7 +827,7 @@ The [Linux launcher](docs/linux-launcher.md) checks `~/models` and
 `~/personas` by default, asks only for missing required paths, and saves
 per-user setup. `SURA_MODELS_DIR`, `SURA_PERSONAS_DIR` and `SURA_SEED`
 or launcher flags override the saved values. Download the Linux x86_64
-archive from the [Yalda release](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
+archive from the [current release](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
 Run `sura-server --uninstall` to remove the app, setup and cache. Models and
 personas stay unless `--remove-models` or `--remove-personas` is specified.
 
