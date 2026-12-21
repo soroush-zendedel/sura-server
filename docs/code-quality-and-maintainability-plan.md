@@ -81,6 +81,27 @@ playback and subjective listening are outside this verification. Keep
 current reference URLs stable. Existing guides stay at documented paths,
 with new development material grouped by topic.
 
+## Live threading follow-up
+
+Clang 20.1.2 with ThreadSanitizer enabled for the server, qwentts.cpp and
+ggml completed the live checks on the same local model pair and bundled
+neutral voice. The build used the CPU backend with no OpenMP or BLAS,
+overlap execution, affinity 0–5, four talker threads, two codec threads and
+stream width eight. See the [instrumented build commands](development/quality.md#live-inference-with-threadsanitizer).
+
+The first run completed three full realtime turns before interruption.
+A fresh loopback run checked cancellation after the first audio frame,
+recovery after abrupt disconnect, cache refresh exclusion in both
+directions, and admission after refresh. In 500 rounds with eight
+simultaneous clients, every round admitted exactly one turn. SIGTERM
+during audio exited successfully in 4.92 seconds. The finished run
+reported no ThreadSanitizer warnings.
+
+The ordinary CPU Release build also passed 500 rounds, held approximately
+3.11 GiB resident across those rounds and shut down during audio in
+0.51 seconds. These exercises cover one local model configuration and a
+bounded sequence of connection and worker activity.
+
 ## Remaining work
 
 - Add deterministic model-free

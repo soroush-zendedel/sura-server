@@ -125,3 +125,31 @@ cmake --build build/tsan-clang20 -j 4
 ctest --test-dir build/tsan-clang20 --output-on-failure
 ctest --test-dir build/tsan-clang20 -R '^admission$' --repeat until-fail:10
 ```
+
+### Live inference with ThreadSanitizer
+
+The normal preset instruments project targets. For live weights, build the
+native engine and ggml with the same sanitizer. The following adds flags to
+all Release C and C++ translation units in a separate diagnostic build.
+
+```sh
+CC=clang-20 CXX=clang++-20 cmake --preset tsan -B build/tsan-live \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS_RELEASE='-O2 -g1 -DNDEBUG -fsanitize=thread' \
+  -DCMAKE_CXX_FLAGS_RELEASE='-O2 -g1 -DNDEBUG -fsanitize=thread'
+cmake --build build/tsan-live --target sura-server -j4
+```
+
+Use the [local server setup](../build-and-packaging.md) with the resulting
+binary and a private loopback port. Set `TSAN_OPTIONS=halt_on_error=1:exitcode=66`
+for the server process. Use only a licensed test profile. Run the
+[realtime probe](../../tools/README.md#realtime-regression-probe) separately.
+Allow extra time and memory. Inspect stderr and the server exit status even
+if the client reports a disconnect.
+
+A partially instrumented live run reported concurrent memcpy calls in
+`ggml_compute_forward_mul_mat` during voice conditioning. The
+[ggml CPU barrier](../../third_party/qwentts.cpp/ggml/src/ggml-cpu/ggml-cpu.c)
+uses a sanitizer-aware atomic operation when compiled with TSan. The
+project-only preset cannot observe those internal synchronization operations.
+Recheck such reports with the full build before attributing them to a defect.
