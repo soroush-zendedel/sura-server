@@ -67,7 +67,7 @@ The focused unit executable is `test-protocol-core`; run it with:
 cmake -S . -B /tmp/sura-server-protocol -DCMAKE_BUILD_TYPE=Debug \
   -DSURA_ENABLE_BLAS=OFF -DBUILD_TESTING=ON
 cmake --build /tmp/sura-server-protocol --target test-protocol-core --parallel
-ctest --test-dir /tmp/sura-server-protocol --output-on-failure
+ctest --test-dir /tmp/sura-server-protocol -R "^protocol-core$" --output-on-failure
 ```
 
 This test covers readiness gating, validation, busy and duplicate IDs, text

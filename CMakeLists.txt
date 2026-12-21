@@ -36,7 +36,18 @@ add_library(sura-assets STATIC
 target_include_directories(sura-assets PUBLIC src include)
 target_link_libraries(sura-assets PRIVATE Boost::json)
 
-add_executable(sura-server src/server.cpp src/config/config.cpp)
+add_executable(sura-server
+    src/main.cpp
+    src/config/config.cpp
+    src/persona/refresh.cpp
+    src/server/debug.cpp
+    src/server/documents.cpp
+    src/server/http_session.cpp
+    src/server/messages.cpp
+    src/server/startup.cpp
+    src/server/turn_executor.cpp
+    src/server/websocket_session.cpp
+)
 target_link_libraries(sura-server PRIVATE sura-assets)
 target_link_libraries(sura-server PRIVATE sura-runtime sura-protocol-core Boost::system Boost::json)
 target_compile_features(sura-server PRIVATE cxx_std_17)

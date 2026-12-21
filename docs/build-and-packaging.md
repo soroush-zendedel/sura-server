@@ -46,10 +46,15 @@ source code
 sura-server/
   CMakeLists.txt                 # top-level native runtime build
   src/runtime.cpp                # native qwentts runtime adapter
-  src/server.cpp                 # local Boost.Beast WebSocket process
+  src/main.cpp                   # listener, shutdown and restart
+  src/server/                    # HTTP, WebSocket, worker and service state
+  src/config/                    # environment, CLI and settings
+  src/persona/                   # catalogs, conditioning cache and refresh
+  src/audio/                     # reference WAV decoding
+  src/protocol/                  # binary framing
   src/protocol_core.cpp          # bounded transport-independent turn state
   include/sura-server/           # runtime and protocol-core headers
-  tests/                         # focused protocol-core unit test
+  tests/                         # model-free unit and loopback tests
   third_party/qwentts.cpp/       # pinned Qwen inference source
     CMakeLists.txt
     src/                         # qwentts.cpp inference implementation
