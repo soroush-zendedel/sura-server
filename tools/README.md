@@ -573,6 +573,8 @@ In a second terminal run
 python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 --only-realtime
 ```
 
+Choose one `--only-*` check per invocation, including `--only-cancel-after-audio`.
+
 Pass `--pid` with the local server PID to include Linux VmHWM in KiB.
 This is the lifetime resident high-water mark, including model startup.
 Start a fresh process for each comparison. The [small client example](websocket-acceptance.py)

@@ -57,6 +57,6 @@ jobs:
       - run: |
           ruff check tools/*.py tests/*.py
           shellcheck tools/*.sh
-          docker run --rm -i hadolint/hadolint:v2.12.0 < Dockerfile
+          docker run --network none --rm -i hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e < Dockerfile
           python3 tools/check-doc-links.py
           pymarkdown -d MD013 scan CONTRIBUTING.md SECURITY.md docs/architecture docs/development docs/decisions

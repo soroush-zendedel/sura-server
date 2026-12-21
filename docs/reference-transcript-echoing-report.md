@@ -40,7 +40,7 @@ The observed matching text is direct:
 - Scenario segment 10 requests Sura's `excited` profile with: “Really? Oh,
   that's wonderful! Milo, did you hear that? Your family's coming!”
 - The `excited` entry in Sura's
-  [`reference_texts.json`](../personas/sura/reference_texts.json) says:
+  local-only `reference_texts.json` contains the following line.
   “Wait, seriously? We actually pulled it off, and after everything that
   almost went wrong, it finally worked exactly the way we hoped it would!”
 - The reported extra phrase “we actually pulled it off” is present in that

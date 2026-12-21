@@ -50,6 +50,8 @@ python3 tools/check-doc-links.py
 | ThreadSanitizer | Runtime aborted before test execution with an unexpected memory mapping |
 | Clang-Format and Clang-Tidy 18.1.8 | Project checks passed |
 | Doxygen 1.9.8 | Public API HTML generated with warnings treated as errors |
+| Fresh clone | Local Markdown links, Ruff, ShellCheck and PyMarkdown passed without local persona data |
+| Hadolint 2.12.0 | Placeholder Dockerfile passed lint only |
 
 Coverage excludes the vendored engine. It measures the model-free suite.
 No race-safety or complete coverage claim follows from these checks.
