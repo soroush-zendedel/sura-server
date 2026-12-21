@@ -2,8 +2,9 @@
 
 The release workflow builds and verifies a Linux x86_64 binary archive from a
 version tag on `main`, then publishes the archive and its SHA-256 file as a
-GitHub release. The [README](../README.md) defines supported behavior. No
-version tag or release has been published yet.
+GitHub release. The Yalda prerelease is published as [`yalda`
+(`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
+The [README](../README.md) defines supported behavior.
 
 ## Included scope
 
@@ -26,24 +27,23 @@ The project is connected to <https://github.com/soroush-zendedel/sura-server>.
 `main` is the default branch. The `experiment/rust-server` branch is also
 published for the README's Rust checkpoint link.
 
-Before the first release, confirm all GitHub Actions checks pass on `main`.
-The Yalda special release uses tag `v0.1.0-yalda.1`, the GitHub title `yalda`,
-and prerelease status. A `v1.0.0` tag creates a regular release. Pushing a
-`v*` tag runs the full CI checks, packages and smoke-tests the archive, and
-publishes it only when all required jobs pass. The workflow rejects a tag
-whose commit is not in `main` history.
+The Yalda special release uses tag `v0.1.0-yalda.1`, GitHub title `yalda`, and
+prerelease status. For future releases, confirm all GitHub Actions checks pass
+on `main`, then push an annotated `v*` tag at a reviewed `main` commit. A
+`v1.0.0` tag creates a regular release. The workflow rejects tags outside
+`main` history and publishes only when the full checks, packaging and archive
+smoke tests pass.
 
-After the release changes are committed and pushed, the release command is:
+For example, the next regular version could be tagged with:
 
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.1.0-yalda.1 -m "sura-server Yalda special release"
-git push origin v0.1.0-yalda.1
+git tag -a v0.1.1 -m "sura-server v0.1.1"
+git push origin v0.1.1
 ```
 
-Pushing that tag starts public release publication after CI passes. Replace
-the example version with the version selected for the release.
+Pushing a version tag starts public release publication after CI passes.
 
 The workflow builds with GCC on Ubuntu 24.04 with BLAS disabled. It resolves
 the executable's non-glibc shared dependencies into the archive, includes
@@ -85,10 +85,9 @@ copyright notices, and installed the default persona offline. The package
 launcher and installed command both passed `--help`. This local archive is a
 package smoke check, not a published release.
 
-The pushed `main` commit `71d5a54` passed its Native checks workflow on GitHub.
-The package and tag-triggered release changes described here are still local,
-so their hosted checks and tagged release workflow have not run. No version
-tag or public release exists. The next release step is to review and push these
-changes, confirm their hosted checks pass, and then choose the first version
-tag. Docker/Compose remain placeholders, and this does not claim completion of
-the planned Docker product or full Sura-client integration.
+The pushed `main` commit `4609dd6` passed all Native checks on GitHub. The
+`v0.1.0-yalda.1` tagged run passed its build, quality, source-preview and Linux
+release jobs. GitHub published the archive and checksum. Both assets were
+downloaded from the release and the archive checksum matched. Docker/Compose
+remain placeholders, and this does not claim completion of the planned Docker
+product or full Sura-client integration.

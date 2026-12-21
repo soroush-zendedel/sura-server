@@ -6,7 +6,8 @@ the Bash launcher and Linux release package. The package layout has a root
 targets Ubuntu 24.04 x86_64 and systems with glibc 2.39 or newer. It bundles
 ggml, Boost JSON and OpenMP shared libraries, license notices, and the default
 persona. The operating system supplies glibc, the dynamic loader and standard
-C/C++ runtime libraries. No version tag or public binary release exists yet.
+C/C++ runtime libraries. The first binary is the Yalda prerelease, published
+as [`yalda` (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
 
 Install an already-built native server for the current user
 

@@ -15,8 +15,9 @@ requirements source of truth.
 The project now has a tagged-release workflow for an Ubuntu 24.04 x86_64
 binary archive. The archive bundles the executable, launcher, installer,
 project runtime libraries, license notices and offline default persona.
-Model weights are not included. No version tag or GitHub release has been
-published yet; see the [release preparation guide](docs/first-release.md).
+Model weights are not included. The Yalda prerelease is published as
+[`yalda` (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
+See the [release guide](docs/first-release.md).
 
 ## Start here
 
@@ -824,8 +825,8 @@ for recorded measurements.
 The [Linux launcher](docs/linux-launcher.md) checks `~/models` and
 `~/personas` by default, asks only for missing required paths, and saves
 per-user setup. `SURA_MODELS_DIR`, `SURA_PERSONAS_DIR` and `SURA_SEED`
-or launcher flags override the saved values. The Linux release workflow is
-implemented, but no version tag or public binary release exists yet.
+or launcher flags override the saved values. Download the Linux x86_64
+archive from the [Yalda release](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
 
 For a native source-build user installation, run `./tools/install-linux.sh`.
 It installs the `sura-server` command under `~/.local/bin` and supplies the

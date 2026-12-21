@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.0-yalda.1 — yalda prerelease
 
 - Added a verified Linux x86_64 release archive and tag-triggered GitHub
   release workflow. The archive bundles the launcher, installer, non-glibc
