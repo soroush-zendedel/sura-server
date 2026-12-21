@@ -1,0 +1,62 @@
+name: Native checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [release, asan, ubsan, coverage]
+        include:
+          - preset: release
+            blas: "ON"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-system-dev libboost-json-dev libopenblas-dev
+      - run: cmake --preset ${{ matrix.preset }} -DSURA_ENABLE_BLAS=${{ matrix.blas || 'OFF' }}
+      - run: cmake --build --preset ${{ matrix.preset }}
+      - run: ctest --preset ${{ matrix.preset }}
+      - if: matrix.preset == 'coverage'
+        run: |
+          python3 -m venv build/report-tools
+          build/report-tools/bin/pip install gcovr==8.3
+          build/report-tools/bin/gcovr --root . --filter src/ --filter include/ --print-summary --html-details build/coverage/report.html build/coverage
+
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-system-dev libboost-json-dev doxygen shellcheck
+          python3 -m venv build/quality
+          build/quality/bin/pip install -r tools/requirements-quality.txt
+          echo "$PWD/build/quality/bin" >> "$GITHUB_PATH"
+      - run: cmake --preset debug
+      - run: cmake --build --preset debug --target format-check lint docs
+      - run: |
+          ruff check tools/*.py tests/*.py
+          shellcheck tools/*.sh
+          docker run --rm -i hadolint/hadolint:v2.12.0 < Dockerfile
+          python3 tools/check-doc-links.py
+          pymarkdown -d MD013 scan CONTRIBUTING.md SECURITY.md docs/architecture docs/development docs/decisions
