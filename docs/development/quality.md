@@ -110,3 +110,18 @@ gcovr --root . --filter src/ --filter include/ --print-summary --html-details bu
 5. If a sanitizer exits before main with an unexpected memory mapping,
    report the toolchain and host limitation. Use a compatible runner without
    changing host protections. Such a run provides no race evidence.
+
+## ThreadSanitizer on Ubuntu 24.04
+
+If GCC ThreadSanitizer aborts before main with an unexpected memory mapping,
+try Clang 20 with matching compiler-rt. The [maintenance record](../code-quality-and-maintainability-plan.md)
+covers the local comparison. With the Ubuntu packages `clang-20` and
+`libclang-rt-20-dev` available, use a separate build directory so CMake
+keeps the existing GCC configuration intact.
+
+```sh
+CC=clang-20 CXX=clang++-20 cmake --preset tsan -B build/tsan-clang20
+cmake --build build/tsan-clang20 -j 4
+ctest --test-dir build/tsan-clang20 --output-on-failure
+ctest --test-dir build/tsan-clang20 -R '^admission$' --repeat until-fail:10
+```

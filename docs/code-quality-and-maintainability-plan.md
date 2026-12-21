@@ -47,11 +47,17 @@ python3 tools/check-doc-links.py
 | AddressSanitizer and UndefinedBehaviorSanitizer | Six of six passed in each build |
 | GCC coverage with gcovr 8.3 | Six of six passed, 1,045 of 2,464 project lines exercised (42.4%) |
 | Profile preset | Four focused component tests passed |
-| ThreadSanitizer | Runtime aborted before test execution with an unexpected memory mapping |
+| ThreadSanitizer with GCC 13.3 and libtsan2 14.2 | Unexpected memory mapping before execution, including an empty program |
+| ThreadSanitizer with Clang 20.1.2 and matching compiler-rt | All six model-free tests passed on the same host |
 | Clang-Format and Clang-Tidy 18.1.8 | Project checks passed |
 | Doxygen 1.9.8 | Public API HTML generated with warnings treated as errors |
 | Fresh clone | Local Markdown links, Ruff, ShellCheck and PyMarkdown passed without local persona data |
 | Hadolint 2.12.0 | Placeholder Dockerfile passed lint only |
+
+The [Clang procedure](development/quality.md#threadsanitizer-on-ubuntu-2404)
+also passed ten consecutive admission tests. An independent deliberately
+racy two-thread program triggered a data race report. The temporary Clang
+build had no OpenMP. It exercised no live model inference.
 
 Coverage excludes the vendored engine. It measures the model-free suite.
 No race-safety or complete coverage claim follows from these checks.
@@ -77,7 +83,7 @@ with new development material grouped by topic.
 
 ## Remaining work
 
-- Check ThreadSanitizer on a compatible host. Add deterministic model-free
+- Add deterministic model-free
   coverage of successful turn delivery and write completion when a test
   seam can be introduced without changing hot-path ownership.
 - Revisit clean build cost and incremental compile times before adding
