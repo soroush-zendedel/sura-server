@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 INSTALLER = Path(__file__).resolve().parents[1] / "tools/install-linux.sh"
+LAUNCHER = Path(__file__).resolve().parents[1] / "tools/linux-launcher.sh"
 
 
 class InstallTests(unittest.TestCase):
@@ -73,6 +74,42 @@ printf 'native fixture\n'
         result = self.install()
         self.assertEqual(result.returncode, 2)
         self.assertEqual(command.read_text(), "unrelated")
+
+    def test_release_bundle_installs_offline_and_runs_from_package_libraries(self):
+        package = self.root / "sura-server-linux-x86_64-test"
+        (package / "bin").mkdir(parents=True)
+        (package / "tools").mkdir()
+        (package / "licenses").mkdir()
+        (package / "personas/default").mkdir(parents=True)
+        (package / "lib").mkdir()
+        (package / ".sura-server-bundle").touch()
+        (package / "bin/sura-server").write_text(self.native.read_text())
+        (package / "bin/sura-server").chmod(0o755)
+        (package / "sura-server").write_bytes(LAUNCHER.read_bytes())
+        (package / "sura-server").chmod(0o755)
+        (package / "install.sh").write_bytes(INSTALLER.read_bytes())
+        (package / "install.sh").chmod(0o755)
+        (package / "tools/download-default-model.sh").write_text("#!/bin/sh\nexit 0\n")
+        (package / "tools/download-default-model.sh").chmod(0o755)
+        (package / "personas/catalog.json").write_text('{"personas":[]}\n')
+        (package / "personas/default/neutral.wav").write_bytes(b"RIFF bundle")
+        (package / "personas/default/neutral.txt").write_text("Default transcript\n")
+        (package / "personas/default/LICENSE.md").write_text("Voice terms\n")
+        (package / "licenses/LICENSE").write_text("Apache\n")
+        (package / "licenses/runtime-copyright").write_text("Runtime notice\n")
+
+        result = subprocess.run([package / "install.sh", "--prefix", self.prefix,
+                                 "--no-path-update"], env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installed = self.prefix / "lib/sura-server"
+        self.assertIn("native fixture", subprocess.run(
+            [self.prefix / "bin/sura-server", "--help"], env=self.env,
+            capture_output=True, text=True, timeout=5).stdout)
+        self.assertEqual((installed / "licenses/runtime-copyright").read_text(),
+                         "Runtime notice\n")
+        self.assertEqual((self.root / "personas/default/neutral.txt").read_text(),
+                         "Default transcript\n")
 
 
 if __name__ == "__main__":

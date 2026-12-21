@@ -1,6 +1,6 @@
 # `sura-server`: standalone Qwen inference service
 
-**Native source preview.** A standalone Linux C++17 CPU Qwen service with
+**Native Linux preview.** A standalone Linux C++17 CPU Qwen service with
 WebSocket speech, persona conditioning and local administration. The native
 runtime and model-free tests work without the parent Python application.
 Models are provisioned separately. Docker/Compose are placeholders, and
@@ -11,6 +11,12 @@ Project-owned code uses [Apache-2.0](LICENSE). Vendored dependencies and the
 See the [first-release guide](docs/first-release.md) for scope, source
 packaging and verification. This README is the architecture and product
 requirements source of truth.
+
+The project now has a tagged-release workflow for an Ubuntu 24.04 x86_64
+binary archive. The archive bundles the executable, launcher, installer,
+project runtime libraries, license notices and offline default persona.
+Model weights are not included. No version tag or GitHub release has been
+published yet; see the [release preparation guide](docs/first-release.md).
 
 ## Start here
 
@@ -808,7 +814,6 @@ The tested Rust service is preserved on `experiment/rust-server` at
 and [two future Rust engine scopes](docs/rust-engine-scopes.md).
 Both engine rewrite scopes remain unimplemented proposals.
 
-
 Benchmark summaries and recording inventories are organized in the
 [benchmark catalog](benchmarks/README.md). Each local bundle keeps its report,
 data and generated audio together. Source links target tracked summaries.
@@ -816,13 +821,11 @@ Full archives can be exported locally, but no downloads have been published.
 The [benchmark overview](docs/backend-benchmarks.md) remains authoritative
 for recorded measurements.
 
-
 The [Linux launcher](docs/linux-launcher.md) checks `~/models` and
 `~/personas` by default, asks only for missing required paths, and saves
 per-user setup. `SURA_MODELS_DIR`, `SURA_PERSONAS_DIR` and `SURA_SEED`
-or launcher flags override the saved values. The native binary package
-remains under development.
-
+or launcher flags override the saved values. The Linux release workflow is
+implemented, but no version tag or public binary release exists yet.
 
 For a native source-build user installation, run `./tools/install-linux.sh`.
 It installs the `sura-server` command under `~/.local/bin` and supplies the

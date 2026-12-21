@@ -1,10 +1,12 @@
 # Linux first-run configuration
 
 The [README](../README.md) defines product requirements. This guide describes
-the implemented Bash launcher for the upcoming Linux binary package.
-Its package layout is a root `sura-server` launcher with the native executable
-at `bin/sura-server`. The distributable binary package and hosted release
-workflow are not complete yet.
+the Bash launcher and Linux release package. The package layout has a root
+`sura-server` launcher and native executable at `bin/sura-server`. The package
+targets Ubuntu 24.04 x86_64 and systems with glibc 2.39 or newer. It bundles
+ggml, Boost JSON and OpenMP shared libraries, license notices, and the default
+persona. The operating system supplies glibc, the dynamic loader and standard
+C/C++ runtime libraries. No version tag or public binary release exists yet.
 
 Install an already-built native server for the current user
 
@@ -14,11 +16,10 @@ sura-server
 ```
 
 The installer uses `~/.local/lib/sura-server` for program files and creates
-`~/.local/bin/sura-server`. It copies the compiled executable, project ggml
-libraries, notices, launcher, pinned downloader and licensed default persona.
-Other runtime libraries, such as Boost and the C++ standard library, remain
-system dependencies for this source-build installer. A universal binary
-archive has not been produced.
+`~/.local/bin/sura-server`. From a source checkout it copies the compiled
+executable, project ggml libraries, notices, launcher, pinned downloader and
+licensed default persona. The release archive also supplies Boost JSON and
+OpenMP libraries. The system must provide glibc and the standard C/C++ runtime.
 
 When user bin is absent from PATH, the default-prefix installer adds an
 idempotent marked PATH block to `~/.profile` and the Bash or Zsh startup file.
@@ -196,9 +197,10 @@ manual configuration edits when multiple instances share the same saved file.
 first use, existing environment, persisted reuse, short default locations,
 XDG configuration placement, CLI precedence, seed overrides, unattended errors,
 explicit model pairs, help and configuration text containing shell syntax.
-Four installer checks cover command lookup through the symlink, updates,
-offline persona copying, existing recording preservation, PATH setup and
-refusing an unrelated command. Bash syntax, ShellCheck and Python lint passed.
+Five installer checks cover command lookup through the symlink, updates,
+offline persona copying, existing recording preservation, PATH setup, package
+archive installation and refusing an unrelated command. Bash syntax,
+ShellCheck and Python lint passed.
 The pinned downloader verified the already available real model pair without
 network transfers.
 
@@ -206,4 +208,12 @@ A focused local check staged the launcher with the existing native executable,
 the compatible model pair and only the licensed default voice. Inherited
 model/persona paths and seed 42 started the server without a prompt.
 `GET /v1/info` reported readiness and `turn_options.default_seed=42`.
-This validates setup integration, not portability of a released binary bundle.
+The Linux package's extracted install and startup smoke checks are recorded in
+the [release readiness guide](first-release.md).
+
+The Linux archive builder is `tools/package-linux-release.sh`. The GitHub
+workflow runs it for a `v*` tag that points into `main`, checks the archive's
+SHA-256, starts its packaged launcher, and runs the included installer in an
+isolated home. Only after the build, quality, and source-preview jobs pass
+does the workflow publish the archive and checksum to the matching GitHub
+release. See the [release preparation guide](first-release.md).

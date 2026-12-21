@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
-# Install an already-built native server for the current user.
+# Install a source-built server or Linux release archive for the current user.
 set -euo pipefail
-source_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+if [[ -x "$script_dir/bin/sura-server" && -f "$script_dir/.sura-server-bundle" ]]; then
+  package_mode=true
+  source_root="$script_dir"
+  native="$script_dir/bin/sura-server"
+else
+  package_mode=false
+  source_root="$(cd -- "$script_dir/.." && pwd -P)"
+  native=""
+fi
 prefix="${HOME:?HOME is required}/.local"
 build_dir="$source_root/build/release"
 update_path=true
@@ -21,7 +30,7 @@ while (($#)); do
 done
 [[ "$prefix" == /* ]] || prefix="$PWD/$prefix"
 [[ "$build_dir" == /* ]] || build_dir="$PWD/$build_dir"
-native="$build_dir/sura-server"
+if ! $package_mode; then native="$build_dir/sura-server"; fi
 [[ -x "$native" ]] || { echo "Build sura-server first: $native" >&2; exit 2; }
 install_dir="$prefix/lib/sura-server"
 command_path="$prefix/bin/sura-server"
@@ -39,31 +48,52 @@ staging="$(mktemp -d "$prefix/lib/.sura-server-install.XXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
 mkdir -p -- "$staging/bin" "$staging/lib" "$staging/licenses" "$staging/personas/default" "$staging/tools"
 cp -- "$native" "$staging/bin/sura-server"
-cp -- "$source_root/tools/linux-launcher.sh" "$staging/sura-server"
-cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
+if $package_mode; then
+  cp -- "$source_root/sura-server" "$staging/sura-server"
+  cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
+  cp -a -- "$source_root/lib/." "$staging/lib/"
+else
+  cp -- "$source_root/tools/linux-launcher.sh" "$staging/sura-server"
+  cp -- "$source_root/tools/download-default-model.sh" "$staging/tools/download-default-model.sh"
+fi
 chmod 755 "$staging/sura-server" "$staging/bin/sura-server"
-# Only project ggml libraries are copied. Other runtime dependencies remain
-# the operating system's installed libraries for this source-build installer.
-ldd "$native" > "$staging/dependencies.txt" 2>&1 || {
-  grep -q 'not a dynamic executable\|statically linked' "$staging/dependencies.txt" ||
-    { cat "$staging/dependencies.txt" >&2; exit 2; }
-}
+# Package mode checks its bundled libraries; source mode checks local runtime
+# availability before copying the project ggml libraries.
+if $package_mode; then
+  LD_LIBRARY_PATH="$source_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    ldd "$native" > "$staging/dependencies.txt" 2>&1 || {
+      grep -q 'not a dynamic executable\|statically linked' "$staging/dependencies.txt" ||
+        { cat "$staging/dependencies.txt" >&2; exit 2; }
+    }
+else
+  ldd "$native" > "$staging/dependencies.txt" 2>&1 || {
+    grep -q 'not a dynamic executable\|statically linked' "$staging/dependencies.txt" ||
+      { cat "$staging/dependencies.txt" >&2; exit 2; }
+  }
+fi
 if grep -q 'not found' "$staging/dependencies.txt"; then
   echo "Install the missing runtime dependencies before installing sura-server." >&2
   exit 2
 fi
-while read -r name arrow resolved rest; do
-  if [[ "$name" == libggml*.so* && "$arrow" == "=>" && -f "$resolved" ]]; then
-    cp -L -- "$resolved" "$staging/lib/$name"
-  fi
-done < "$staging/dependencies.txt"
+if ! $package_mode; then
+  while read -r name arrow resolved rest; do
+    if [[ "$name" == libggml*.so* && "$arrow" == "=>" && -f "$resolved" ]]; then
+      cp -L -- "$resolved" "$staging/lib/$name"
+    fi
+  done < "$staging/dependencies.txt"
+fi
 rm -- "$staging/dependencies.txt"
-for asset in catalog.json default/neutral.wav default/LICENSE.md default/neutral.txt; do
-  [[ ! -f "$source_root/personas/$asset" ]] || cp -- "$source_root/personas/$asset" "$staging/personas/$asset"
-done
-cp -- "$source_root/LICENSE" "$source_root/NOTICE" "$staging/licenses/"
-cp -- "$source_root/third_party/qwentts.cpp/LICENSE" "$staging/licenses/qwentts-MIT.txt"
-cp -- "$source_root/third_party/qwentts.cpp/ggml/LICENSE" "$staging/licenses/ggml-MIT.txt"
+if $package_mode; then
+  cp -a -- "$source_root/personas/." "$staging/personas/"
+  cp -a -- "$source_root/licenses/." "$staging/licenses/"
+else
+  for asset in catalog.json default/neutral.wav default/LICENSE.md default/neutral.txt; do
+    [[ ! -f "$source_root/personas/$asset" ]] || cp -- "$source_root/personas/$asset" "$staging/personas/$asset"
+  done
+  cp -- "$source_root/LICENSE" "$source_root/NOTICE" "$staging/licenses/"
+  cp -- "$source_root/third_party/qwentts.cpp/LICENSE" "$staging/licenses/qwentts-MIT.txt"
+  cp -- "$source_root/third_party/qwentts.cpp/ggml/LICENSE" "$staging/licenses/ggml-MIT.txt"
+fi
 printf 'sura-server user installation v1\n' > "$staging/.sura-server-install"
 backup=""
 if [[ -e "$install_dir" ]]; then

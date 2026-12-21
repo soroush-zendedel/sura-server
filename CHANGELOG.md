@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added a verified Linux x86_64 release archive and tag-triggered GitHub
+  release workflow. The archive bundles the launcher, installer, non-glibc
+  runtime libraries, licenses and offline default persona; model weights stay
+  separate.
+
 - Added Linux per-user installation, offline default persona provisioning,
   short model/persona paths, first-run setup, explicit pinned model download,
   configurable seed, and cache/configuration maintenance flags.

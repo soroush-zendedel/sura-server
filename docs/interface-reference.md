@@ -549,13 +549,11 @@ or `profile`. It selects instrumentation for project targets at compile time.
 The executable reads no additional environment variables for these checks.
 See the [quality guide](development/quality.md) for tool targets.
 
-
 Benchmark artifact tools are separate from the server runtime.
 `python3 tools/benchmark-bundle.py verify RUN` validates the local artifact
 checksums and portable report links. `export RUN --archive FILE.zip` creates
 a new verified archive and SHA-256 sidecar without uploading it. See the
 [bundle layout and distribution procedure](../benchmarks/README.md).
-
 
 `python3 tools/source-archive.py --ref COMMIT --output FILE.tar.gz` exports
 the selected committed C++ source revision, validates its contents and writes
@@ -563,12 +561,14 @@ a checksum. `--verify-only --output FILE.tar.gz` validates an existing archive.
 It never includes uncommitted edits or publishes a release. See the
 [first-release procedure](first-release.md).
 
-
 ## Linux launcher setup
 
 `tools/linux-launcher.sh` uses `~/models` and `~/personas` as asset defaults.
-After a source Release build it runs `build/release/sura-server`. In a future
-binary package it is installed as `sura-server` beside `bin/sura-server`.
+After a source Release build it runs `build/release/sura-server`. In the Linux
+release archive it is installed as `sura-server` beside `bin/sura-server`.
+The release archive targets Ubuntu 24.04 x86_64 and glibc 2.39 or newer; it
+contains non-glibc runtime libraries, licenses, and the offline default
+persona. Model weights are not included. No version tag has been published.
 
 | Launcher option | Behavior |
 | --- | --- |
@@ -592,11 +592,13 @@ The cache uses `XDG_CACHE_HOME` with the HOME fallback. It does not modify
 the parent shell or global OS environment. See the [complete startup contract](linux-launcher.md)
 for layout, validation, file precedence and native CLI distinctions.
 
-
 The launcher is installed by `tools/install-linux.sh [--build-dir DIR]
 [--prefix DIR] [--no-path-update]`. Default program files are under
 `~/.local/lib/sura-server` with a command link in `~/.local/bin`.
 Missing default persona files are copied offline into `SURA_PERSONAS_DIR`
 or `~/personas`. Existing files are preserved. Source-build installations
-still require the system runtime dependencies of their compiled binary.
-See the [installation, download and maintenance contract](linux-launcher.md).
+still require the runtime dependencies of their compiled binary. Release
+archive installations use the bundled project libraries and still require
+the operating system's glibc and standard C/C++ runtime. See the
+[installation, download and maintenance contract](linux-launcher.md) and the
+[release guide](first-release.md).

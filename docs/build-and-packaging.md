@@ -5,9 +5,11 @@ package its third-party inference engine. It is written for developers new to
 C++ builds and Docker packaging.
 
 **Current state:** the root CMake project builds the native runtime core,
-vendored inference engine, and local WebSocket executable. The `Dockerfile` and
-Compose file remain placeholders. A successful local build can start a server
-when model and persona assets are provided.
+vendored inference engine, and local WebSocket executable. A release tool
+packages the Linux x86_64 executable, launcher, installer, runtime libraries,
+licenses and default persona. The `Dockerfile` and Compose file remain
+placeholders. See the [release guide](first-release.md) for supported Linux
+runtime requirements and tagged publication behavior.
 
 Product behavior and acceptance requirements live in the project
 [`README.md`](../README.md). This guide explains the build mechanics.

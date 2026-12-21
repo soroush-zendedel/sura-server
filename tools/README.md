@@ -601,7 +601,6 @@ queue limits with the results. Compare the same input and report sample
 counts because output length varies. For cancellation, concurrency and
 disconnects run the full acceptance command separately.
 
-
 ## Portable benchmark artifacts
 
 See the [benchmark catalog](../benchmarks/README.md) for source summaries and
@@ -622,7 +621,6 @@ Nothing is uploaded. Review audio provenance before publishing.
 New benchmark commands should write under `benchmarks/work/<run-id>/`.
 Keep regular playback and other development output under `outputs/`.
 
-
 ## Export a native source preview
 
 ```sh
@@ -634,21 +632,20 @@ It does not include pending edits and does not upload anything. See the
 [first-release procedure](../docs/first-release.md) for extracted-build checks
 and publication boundaries.
 
-
 ## Linux first-run launcher
 
 After building the ordinary Release executable, run
 
 ```sh
-./tools/linux-launcher.sh --models-dir "$HOME/models"   --personas-dir "$HOME/personas" --seed 42
+./tools/linux-launcher.sh --models-dir "$HOME/models" \
+  --personas-dir "$HOME/personas" --seed 42
 python3 tests/test-linux-launcher.py
 ```
 
 The launcher also works in its staged binary-package layout. See
 [Linux configuration](../docs/linux-launcher.md) for default directories,
-environment precedence and unattended operation. Full binary release
-packaging remains unfinished.
-
+environment precedence and unattended operation. The versioned binary release
+workflow has not published its first release yet.
 
 ## Install a Linux user command
 
@@ -663,6 +660,28 @@ python3 tests/test-linux-install.py
 
 The download command is explicit and can transfer about 843 MiB. Installation
 itself is offline and installs the bundled default persona without replacing
-existing recordings. Runtime libraries other than project ggml libraries
-remain system dependencies. See the [full Linux guide](../docs/linux-launcher.md)
-for PATH handling, overrides and maintenance limits.
+existing recordings. The source-build installer copies project ggml libraries;
+other native runtime libraries must already be installed. The release archive
+also bundles Boost JSON and OpenMP. Both rely on the host glibc and standard
+C/C++ runtime. See the [full Linux guide](../docs/linux-launcher.md) for PATH
+handling, overrides and maintenance limits.
+
+## Package a Linux release
+
+On Ubuntu 24.04 x86_64, after building the matching Release executable:
+
+```sh
+cmake --preset release-gcc
+cmake --build --preset release-gcc
+ctest --preset release-gcc --output-on-failure
+tools/package-linux-release.sh --version v0.1.0-yalda.1 \
+  --build-dir build/release-gcc
+```
+
+The packager creates a versioned `.tar.gz` and SHA-256 sidecar under
+`build/dist/`. It bundles non-glibc runtime libraries and their package
+copyright notices, then verifies dependencies, launcher startup, installer
+behavior and offline default-persona provisioning. The archive targets Ubuntu
+24.04 x86_64 and glibc 2.39 or newer. Model weights are excluded. The GitHub
+workflow invokes this tool for reviewed `v*` tags and publishes only after all
+required CI jobs pass. See the [first-release guide](../docs/first-release.md).
