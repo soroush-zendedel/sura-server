@@ -568,8 +568,9 @@ After a source Release build it runs `build/release/sura-server`. In the Linux
 release archive it is installed as `sura-server` beside `bin/sura-server`.
 The release archive targets Ubuntu 24.04 x86_64 and glibc 2.39 or newer; it
 contains non-glibc runtime libraries, licenses, and the offline default
-persona. Model weights are not included. The current archive is
-[`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
+persona. Model weights are not included. The current release is
+[`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2),
+available as a tar archive or Debian package.
 
 | Launcher option | Behavior |
 | --- | --- |

@@ -646,7 +646,7 @@ The launcher also works in its staged binary-package layout. See
 [Linux configuration](../docs/linux-launcher.md) for default directories,
 environment precedence and unattended operation. The versioned binary release
 workflow has published the Yalda prerelease and the current regular release,
-`v0.1.1`.
+`v0.1.2`, in tar.gz and Debian package formats.
 
 ## Install a Linux user command
 

@@ -12,12 +12,13 @@ See the [first-release guide](docs/first-release.md) for scope, source
 packaging and verification. This README is the architecture and product
 requirements source of truth.
 
-The project now has a tagged-release workflow for Ubuntu 24.04 x86_64 binary
-packages. The archive bundles the executable, launcher, installer, runtime
-libraries, license notices and offline default persona. The next tagged
-release will also publish a Debian `.deb`.
-Model weights are not included. The current release is
-[`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1);
+The project publishes Ubuntu 24.04 x86_64 Linux binary packages. The tar
+archive bundles the executable, launcher, installer, runtime libraries,
+license notices and offline default persona. A Debian `.deb` is also
+available; install it with `sudo apt install ./sura-server_0.1.2_amd64.deb`
+and remove it with `sudo apt remove sura-server`. Model weights are not
+included. The current release is
+[`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2);
 the initial Yalda prerelease is also available.
 See the [release guide](docs/first-release.md).
 
@@ -828,7 +829,8 @@ The [Linux launcher](docs/linux-launcher.md) checks `~/models` and
 `~/personas` by default, asks only for missing required paths, and saves
 per-user setup. `SURA_MODELS_DIR`, `SURA_PERSONAS_DIR` and `SURA_SEED`
 or launcher flags override the saved values. Download the Linux x86_64
-archive from the [current release](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
+archive or Debian package from the
+[current release](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2).
 Run `sura-server --uninstall` to remove the app, setup and cache. Models and
 personas stay unless `--remove-models` or `--remove-personas` is specified.
 

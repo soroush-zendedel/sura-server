@@ -7,8 +7,10 @@ targets Ubuntu 24.04 x86_64 and systems with glibc 2.39 or newer. It bundles
 ggml, Boost JSON and OpenMP shared libraries, license notices, and the default
 persona. The `.deb` uses apt for installation and removal. The operating
 system supplies glibc, the dynamic loader and standard C/C++ runtime
-libraries. The current tarball release is
-[`v0.1.1`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.1).
+libraries. The current release is
+[`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2)
+and includes a tar archive and Debian package. Debian installs and removes
+through apt; the tar archive supports the per-user installer described here.
 
 Install an already-built native server for the current user
 
