@@ -276,3 +276,26 @@ See [`tools/README.md`](../tools/README.md) for ready-to-run commands and the
   voice conditioning.
 - **WAV:** A common audio file format. The linked benchmark files contain the
   generated mono, 24 kHz, 16-bit PCM samples.
+
+## Maintenance smoke comparison, 2026-12-21
+
+On an Intel Core i5-10500T, Linux x86-64, GCC 13, CMake Release, CPU backend
+with BLAS disabled, overlap execution, affinity 0–5 (one logical CPU per
+physical core), 4 talker and 2 codec threads, stream width 8, default audio
+queue, speaker-only conditioning and the bundled neutral WAV. The local
+Qwen3-TTS 0.6B Base Q4_K_M talker used the 12 Hz Q4_K_M tokenizer. One
+resident process per build handled three sequential realtime turns.
+See the [probe procedure](../tools/README.md#realtime-regression-probe).
+
+| Build | First audio ms | Samples | Median RTF | Active turns/min | Peak RSS KiB |
+| --- | --- | --- | ---: | ---: | ---: |
+| Before extraction | 394, 416, 388 | 59520, 63360, 74880 | 1.811 | 12.16 | 3254020 |
+| After extraction | 383, 368, 385 | 67200, 69120, 72960 | 1.779 | 11.61 | 3254892 |
+
+These measurements used a local harness around the acceptance helpers.
+The checked-in probe reproduces the timing boundaries and was separately
+tested. The median first audio changed from 394 to 383 ms. The second sample
+set emitted more audio and processed fewer turns per minute. RTF above one
+means generation took longer than playback duration. Three unseeded turns
+do not establish a speedup or rule out a regression. No backend matrix or
+same-model Python comparison was rerun for this structural change.

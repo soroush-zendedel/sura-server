@@ -467,13 +467,67 @@ def disconnect_check(host, port):
     send_frame(other, 8, struct.pack("!H",1000)); other.close()
     print(f"DISCONNECT PASS initial_start={initial_start}")
 
+def realtime_sample(host, port, index):
+    """Time one accepted turn from start submission to the terminal event."""
+    tid = f"quality-{index}"
+    with connect(host, port) as connection:
+        start = time.monotonic()
+        send_json(connection, {"type": "start", "turn_id": tid, "delivery_mode": "realtime"})
+        wait_turn_accepted(connection, tid)
+        send_json(
+            connection,
+            {"type": "text", "turn_id": tid, "text": "This is a focused server acceptance check."},
+        )
+        send_json(connection, {"type": "end", "turn_id": tid})
+        samples = 0
+        sequence = 0
+        while True:
+            message = event(connection)
+            if isinstance(message, bytes):
+                received = time.monotonic()
+                header = struct.pack("!4sBHI", b"SURA", 1, len(tid), sequence) + tid.encode()
+                size = len(message) - len(header)
+                if not message.startswith(header) or size <= 0 or size % 2:
+                    raise RuntimeError("invalid realtime audio frame")
+                if not samples:
+                    first = received - start
+                samples += size // 2
+                sequence += 1
+            elif message.get("type") == "error":
+                raise RuntimeError(message)
+            elif message.get("type") == "turn_complete":
+                elapsed = time.monotonic() - start
+                if message.get("turn_id") != tid or not samples:
+                    raise RuntimeError("unexpected or empty realtime turn")
+                send_frame(connection, 8, struct.pack("!H", 1000))
+                return {
+                    "turn_id": tid,
+                    "first_audio_s": first,
+                    "samples": samples,
+                    "elapsed_s": elapsed,
+                    "rtf": elapsed * 24000 / samples,
+                }
+
+
+def realtime_check(host, port, pid):
+    rows = [realtime_sample(host, port, index) for index in range(3)]
+    report = {"turns": rows, "turns_per_minute": 180 / sum(row["elapsed_s"] for row in rows)}
+    if pid is not None:
+        with open(f"/proc/{pid}/status", encoding="utf-8") as status:
+            report["peak_rss_kib"] = next(
+                int(line.split()[1]) for line in status if line.startswith("VmHWM:")
+            )
+    print(json.dumps(report, indent=2))
+
+
 def main():
     global HOST, PORT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default=HOST)
     parser.add_argument("--port", default=PORT, type=int)
-    parser.add_argument("--only-cancel-after-audio", action="store_true")
     checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--only-cancel-after-audio", action="store_true")
+    checks.add_argument("--only-realtime", action="store_true", help="measure three sequential realtime turns")
     checks.add_argument("--only-concurrency", action="store_true")
     checks.add_argument("--only-disconnect-during-inference", action="store_true")
     checks.add_argument("--only-output-backpressure", action="store_true")
@@ -483,7 +537,9 @@ def main():
     parser.add_argument("--log-file", help="server stderr log file to detect queue overflow promptly")
     args = parser.parse_args()
     HOST, PORT = args.host, args.port
-    if args.only_cancel_after_audio:
+    if args.only_realtime:
+        realtime_check(HOST, PORT, args.pid)
+    elif args.only_cancel_after_audio:
         cancellation_after_audio(HOST, PORT)
     elif args.only_concurrency:
         concurrent_client_check(HOST, PORT)

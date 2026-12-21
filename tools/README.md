@@ -551,3 +551,40 @@ python3 -m http.server 8765 --directory docs
 
 Open `http://localhost:8765/backend-benchmarks-sortable.html` while that
 command is running.
+
+## Realtime regression probe
+
+Use the [native setup](../docs/build-and-packaging.md) and a private ready
+listener with only the licensed default persona for comparisons. For the
+maintenance sample on a machine where CPUs 0 through 5 are six distinct
+physical cores, start the Release preset binary in a clean environment.
+
+```sh
+taskset -c 0-5 build/release/sura-server --models-dir models \
+  --personas-dir personas --backend cpu --execution-mode overlap \
+  --threads 4 --codec-threads 2 --stream-frames 8 --host 127.0.0.1 --port 1129
+```
+
+Adapt the affinity mask to the allowed physical cores. Use a separate,
+default-only persona directory if the checkout contains other voices.
+In a second terminal run
+
+```sh
+python3 tools/websocket-acceptance.py --host 127.0.0.1 --port 1129 --only-realtime
+```
+
+Pass `--pid` with the local server PID to include Linux VmHWM in KiB.
+This is the lifetime resident high-water mark, including model startup.
+Start a fresh process for each comparison. The [small client example](websocket-acceptance.py)
+is the `realtime_sample` function. It uses three fresh connections in
+sequence, one turn each, and validates framing, IDs, PCM lengths and sequence.
+Each timer starts immediately before sending start and stops at turn_complete.
+First audio excludes handshake, model load and playback. RTF is elapsed
+seconds divided by emitted seconds at 24 kHz. Throughput divides three turns
+by their summed active time in minutes. This probe uses synthetic text,
+retains no audio and prints JSON. It never schedules a backend matrix.
+
+Record the build, selected CPU set, model pair, backend, execution mode and
+queue limits with the results. Compare the same input and report sample
+counts because output length varies. For cancellation, concurrency and
+disconnects run the full acceptance command separately.
