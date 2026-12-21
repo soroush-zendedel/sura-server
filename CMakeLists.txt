@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(SURA_ENABLE_BLAS "Build the optional ggml BLAS CPU backend" ON)
 find_package(Boost 1.75 REQUIRED COMPONENTS system json)
+find_package(Threads REQUIRED)
 
 # The runtime core uses qwentts.cpp directly. No source or runtime dependency
 # on the parent Sura Python application is introduced.
@@ -62,7 +63,7 @@ if(BUILD_TESTING)
     target_link_libraries(test-protocol-core PRIVATE sura-protocol-core)
     add_test(NAME protocol-core COMMAND test-protocol-core)
     add_executable(test-admission tests/test-admission.cpp)
-    target_link_libraries(test-admission PRIVATE sura-protocol-core)
+    target_link_libraries(test-admission PRIVATE sura-protocol-core Threads::Threads)
     add_test(NAME admission COMMAND test-admission)
 
     add_executable(test-assets tests/test-assets.cpp)

@@ -1,6 +1,9 @@
 #include "check.hpp"
 #include "sura-server/protocol_core.hpp"
 
+#include <future>
+#include <thread>
+
 using namespace sura_server;
 
 int main() {
@@ -36,4 +39,28 @@ int main() {
     CHECK(client.acknowledge_cancel_after_output_fence("a") == CoreStatus::accepted);
     CHECK(gate->try_acquire_maintenance());
     gate->release_maintenance();
+
+    // Hold the winning reservation through both joins, independent of scheduling.
+    std::promise<void> start;
+    const auto ready = start.get_future().share();
+    bool inference = false;
+    bool maintenance = false;
+    std::thread turn([&] {
+        ready.wait();
+        inference = gate->try_acquire(9);
+    });
+    std::thread refresh([&] {
+        ready.wait();
+        maintenance = gate->try_acquire_maintenance();
+    });
+    start.set_value();
+    turn.join();
+    refresh.join();
+    CHECK(inference != maintenance);
+    if (inference)
+        gate->release(9);
+    else
+        gate->release_maintenance();
+    CHECK(client.start("b") == CoreStatus::accepted);
+    CHECK(client.fail("b") == CoreStatus::accepted);
 }
