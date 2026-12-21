@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path, PurePosixPath
 import subprocess
 import tarfile
+import tempfile
 
 
 def verify(archive):
@@ -53,8 +54,13 @@ def main():
             ["git", "rev-parse", "--verify", f"{args.ref}^{{commit}}"], cwd=root, text=True
         ).strip()
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "archive", "--format=tar.gz", "--prefix=sura-server/",
-                        f"--output={args.output.resolve()}", revision], cwd=root, check=True)
+        with tempfile.TemporaryDirectory(dir=args.output.parent) as work:
+            pending = Path(work) / "pending.tar.gz"
+            subprocess.run(["git", "archive", "--format=tar.gz", "--prefix=sura-server/",
+                            f"--output={pending.resolve()}", revision], cwd=root, check=True)
+            verify(pending)
+            with args.output.open("xb") as output:
+                output.write(pending.read_bytes())
     count = verify(args.output)
     if not args.verify_only:
         checksum = hashlib.sha256(args.output.read_bytes()).hexdigest()

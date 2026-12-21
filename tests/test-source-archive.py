@@ -35,6 +35,16 @@ class ArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool.verify(self.make_archive(["README.md"]))
 
+    def test_symlink_is_rejected(self):
+        archive = self.make_archive(REQUIRED)
+        with tarfile.open(archive, "w:gz") as output:
+            member = tarfile.TarInfo("sura-server/models")
+            member.type = tarfile.SYMTYPE
+            member.linkname = "/outside/models"
+            output.addfile(member)
+        with self.assertRaises(ValueError):
+            tool.verify(archive)
+
     def test_local_and_generated_assets_are_rejected(self):
         for name in [".env", ".aws/credentials", "models/model.gguf",
                      "personas/private/voice.wav", "outputs/audio.wav",
