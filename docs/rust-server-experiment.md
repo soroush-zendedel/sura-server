@@ -1,9 +1,20 @@
 # Rust server experiment
 
-**Status — proposed on `experiment/rust-server`.** The C++ baseline is
-`c1dc0b3`. Implementation starts in a future change. The [project README](../README.md)
-defines requirements and acceptance. The [WebSocket reference](websocket-protocol.md)
-defines message ordering and framing. This plan covers a limited experiment.
+**Status — paused for future work.** The implemented Rust service, turn-control
+checks and seed-42 comparison are preserved on `experiment/rust-server`
+at checkpoint `e27dc30`. Active feature development continues on
+`maintenance/developer-experience`, with C++ runtime baseline `4133d4c`.
+
+The Rust experiment used the shared Clang-built Qwen engine. All 18 long-text
+turns produced identical PCM. Median turn time was 33.48 seconds for C++ and
+33.83 seconds for Rust on the recorded host. The detailed implementation,
+driver and results are on the experiment branch. No Rust runtime is integrated
+into this C++ checkout.
+
+See [future Rust engine scopes](rust-engine-scopes.md) for a Rust Qwen
+implementation using ggml and a fully Rust CPU inference stack. Both are
+unimplemented proposals. The original plan below remains historical context.
+The [project README](../README.md) defines current requirements.
 
 ## Question and decision
 

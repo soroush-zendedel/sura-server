@@ -779,3 +779,9 @@ Verify at least:
 
 - [`qwentts.cpp` project and public API](https://github.com/KoljaB/qwentts.cpp)
 - [`realtimetts-qwen-native` Python binding and wheel packaging](https://github.com/KoljaB/realtimetts-qwen-native)
+
+Rust experimentation is paused while C++ feature development continues.
+The tested Rust service is preserved on `experiment/rust-server` at
+`e27dc30`. See the [experiment checkpoint](docs/rust-server-experiment.md)
+and [two future Rust engine scopes](docs/rust-engine-scopes.md).
+Both engine rewrite scopes remain unimplemented proposals.
