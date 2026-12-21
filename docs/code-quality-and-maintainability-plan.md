@@ -1,0 +1,85 @@
+# Maintenance record and verification
+
+The [main README](../README.md) defines requirements and acceptance.
+This record covers the 2026-12-21 maintenance pass. The [contributor guide](../CONTRIBUTING.md)
+is the starting point for new changes. The [source map](../src/README.md)
+connects symptoms and responsibilities to files.
+
+## Review order
+
+1. Preserve the pre-maintenance runtime settings and WebRTC work in a
+   separate checkpoint. Establish a CPU Release baseline. The original
+   test used assert for state transitions, which disappeared under NDEBUG.
+2. Make test expressions unconditional. Exercise model-free loopback,
+   bounds, cancellation, admission and maintenance exclusion.
+3. Extract configuration, catalog, WAV decoding, cache and framing from
+   the 2,442-line server translation unit. Check byte-exact PCM framing
+   and cache validation separately.
+4. Split startup, listener, HTTP, debug and WebSocket processing along
+   existing execution boundaries. Retain one session object and strand.
+   Keep the worker, reservations, join and output fence in their existing
+   order. This improves navigation while several translation units now
+   parse Boost headers independently.
+5. Apply formatting in a separate commit. Document the two public C++
+   headers. Add presets and check the same tests under instrumentation.
+6. Extend the integration checks, run the private live server with the
+   licensed voice, record results and automate the model-free checks.
+
+## Reproducible checks
+
+Run these commands from the root with the [developer tools](development/quality.md)
+installed. Linux x86-64, GCC 13, CMake 3.28.3 and Ninja were used locally.
+
+```sh
+for preset in debug release asan ubsan coverage; do
+    cmake --preset "$preset" &&
+    cmake --build --preset "$preset" &&
+    ctest --preset "$preset" || exit 1
+done
+cmake --build --preset debug --target format-check lint docs
+python3 tools/check-doc-links.py
+```
+
+| Scope | Local result |
+| --- | --- |
+| Debug and Release, optional BLAS disabled | Six of six passed in each build |
+| Default BLAS-enabled Release from a clean source export | Six of six passed. Vendored ggml-blas emitted two missing-field initializer warnings |
+| AddressSanitizer and UndefinedBehaviorSanitizer | Six of six passed in each build |
+| GCC coverage with gcovr 8.3 | Six of six passed, 1,045 of 2,464 project lines exercised (42.4%) |
+| Profile preset | Four focused component tests passed |
+| ThreadSanitizer | Runtime aborted before test execution with an unexpected memory mapping |
+| Clang-Format and Clang-Tidy 18.1.8 | Project checks passed |
+| Doxygen 1.9.8 | Public API HTML generated with warnings treated as errors |
+
+Coverage excludes the vendored engine. It measures the model-free suite.
+No race-safety or complete coverage claim follows from these checks.
+
+## Live verification
+
+Use the [tools guide](../tools/README.md) for server settings, the realtime
+probe and the loopback smoke and acceptance commands. With the local model,
+bundled neutral voice, CPU backend and overlap execution, both the smoke
+check and the full default WebSocket acceptance driver passed. The driver
+verified audio framing, input pressure, cancellation before and after audio,
+the output fence, competing clients and disconnect recovery. A separate
+65,536-byte output queue run with a 45-second stall budget reported output
+pressure and admitted a subsequent turn. This test exercised the dialogue
+limit before any audio was delivered. It does not replace a sustained
+default-size slow-reader trial. The three-turn probe also returned valid
+JSON including peak RSS. See [measurements](backend-benchmarks.md#maintenance-smoke-comparison-2026-12-21).
+
+These are local process checks. Hosted Actions, Docker deployment, browser
+playback and subjective listening are outside this verification. Keep
+current reference URLs stable. Existing guides stay at documented paths,
+with new development material grouped by topic.
+
+## Remaining work
+
+- Check ThreadSanitizer on a compatible host. Add deterministic model-free
+  coverage of successful turn delivery and write completion when a test
+  seam can be introduced without changing hot-path ownership.
+- Revisit clean build cost and incremental compile times before adding
+  precompiled headers or additional shared abstractions.
+- Keep Docker runtime validation open until the placeholder image is
+  implemented. Choose a standalone source license before distribution.
+  The bundled voice and engine have independent terms.

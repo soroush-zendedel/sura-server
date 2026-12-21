@@ -521,3 +521,13 @@ not change the C++ service runtime.
 
 Keep the gateway on loopback. It has no authentication, TLS configuration,
 TURN service, or public-network hardening.
+
+## Developer builds
+
+The [contributor guide](../CONTRIBUTING.md) covers Ninja presets, which use
+`SURA_ENABLE_BLAS=OFF` for model-free CI. Standard CMake builds retain their
+existing BLAS default. The optional CMake cache entry `SURA_DIAGNOSTIC`
+accepts an empty string (default), `address`, `undefined`, `thread`, `coverage`
+or `profile`. It selects instrumentation for project targets at compile time.
+The executable reads no additional environment variables for these checks.
+See the [quality guide](development/quality.md) for tool targets.

@@ -25,4 +25,4 @@ The files below are private to the service.
 Read [session.hpp](server/session.hpp) for per-connection ownership and
 [state.hpp](server/state.hpp) for process-wide state. A session spans several
 translation units so handlers can share the same strand and lifetime.
-Keep new engine calls behind the adapter. See the [vendored sources](../third_party/README.md).
+Keep new engine calls behind the adapter. See the [vendored sources](../third_party/qwentts.cpp/README.md).

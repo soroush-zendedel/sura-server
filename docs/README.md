@@ -4,6 +4,15 @@ This directory contains implementation guides, interface references,
 investigations, plans, and measured results. Product requirements and
 acceptance criteria remain authoritative in the [main README](../README.md).
 
+## Work on the server
+
+- [First build and contribution workflow](../CONTRIBUTING.md)
+- [Source map](../src/README.md) and [turn diagrams](architecture/overview.md)
+- [Code quality, API docs and debugging](development/quality.md)
+- [Architecture decisions](decisions/README.md) and [dependency inventory](development/dependencies.md)
+- [Maintenance plan and local verification](code-quality-and-maintainability-plan.md)
+- [Security and reporting](../SECURITY.md), [community expectations](../CODE_OF_CONDUCT.md) and [changes](../CHANGELOG.md)
+
 ## Use and operate the project
 
 - [Interface reference](interface-reference.md): implemented CLI, runtime,

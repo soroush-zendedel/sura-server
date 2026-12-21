@@ -8,6 +8,15 @@ WebSocket service includes HTTP discovery, status, model, and persona catalog
 endpoints. Persona asset operations are implemented locally; Docker runtime,
 Sura-client integration, and broader end-to-end acceptance remain open.
 
+## Start here
+
+- [Build and test without weights](CONTRIBUTING.md) or follow the [native setup](docs/build-and-packaging.md).
+- [Configure the service](docs/interface-reference.md) and [send a turn](docs/websocket-protocol.md).
+- [Find a component](src/README.md), [trace a request](docs/architecture/overview.md) or [run quality checks](docs/development/quality.md).
+- [Review design decisions](docs/decisions/README.md) and [maintenance verification](docs/code-quality-and-maintainability-plan.md).
+- Read the [security boundaries](SECURITY.md) before connecting other services.
+- Check the [dependency inventory](docs/development/dependencies.md) and [changelog](CHANGELOG.md).
+
 ## Project layout
 
 ```text
@@ -67,7 +76,7 @@ feature cannot be implemented around it; document and review that change first.
 This document combines the architecture, current Sura behavior, feature parity
 goals, protocol direction, Docker design, implementation phases, and acceptance
 criteria. It is the single source of truth for `sura-server`. Root
-[`AGENTS.md`](../AGENTS.md) still governs repository-wide work; this project's
+`AGENTS.md` still governs work in a parent Sura checkout. This project’s
 [`AGENTS.md`](AGENTS.md) adds server-specific rules.
 
 For a beginner-friendly explanation of CMake, native dependencies, linking,

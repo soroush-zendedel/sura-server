@@ -2,7 +2,7 @@
 
 This directory contains focused automated checks for project-owned behavior.
 It exists to validate small deterministic components without loading model
-weights or requiring persona recordings.
+weights or requiring any user-supplied recordings.
 
 - `test-protocol-core.cpp`: protocol bounds, lifecycle, and admission checks.
 
@@ -17,7 +17,7 @@ owner validation and cancellation before and after the output fence. With
 Python 3 available at configure time, server-loopback also starts a private
 process with no models and checks CLI rejection, HTTP state, WebSocket upgrade
 and clean shutdown. It ignores inherited SURA settings and the checkout's
-environment file. Run the entire build before CTest.
+environment file. Build all test executables and the server before CTest.
 
 The initial CPU Release maintenance baseline passed these three tests using
 `ctest --test-dir <build> --output-on-failure`.
