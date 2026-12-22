@@ -15,12 +15,13 @@ requirements source of truth.
 ## Explore the demo
 
 Hear a generated conversation while following the CPU thread activity that
-produced it. The [interactive benchmark page](demo/full-benchmark.html) brings
+produced it. The [interactive benchmark page](https://htmlpreview.github.io/?https://github.com/soroush-zendedel/sura-server/blob/main/demo/full-benchmark.html) brings
 together conversation audio, speaker and silence timing, thread charts with
 full-screen controls, and per-line TTFA and synthesis measurements.
 Its chart cursor scales to the audio duration so the visual replay ends with
-the sound. Open the HTML from a local checkout, or serve it with GitHub Pages;
-GitHub's repository file view does not run the page's JavaScript. The
+the sound. The preview opens through HTML Preview; GitHub's normal file view
+shows the HTML source and does not run its JavaScript. You can also open the
+HTML from a local checkout. The
 [Markdown comparison report](demo/full-benchmark.md) and direct audio links
 are available below.
 
