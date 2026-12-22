@@ -163,7 +163,7 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y "/release/sura-server-openblas_${DEB_VERSION}_amd64.deb"
               sura-server --help >/dev/null
               test ! -e /usr/lib/sura-server-openblas/lib/libopenblas.so.0
-              LD_LIBRARY_PATH=/usr/lib/sura-server-openblas/lib ldd /usr/lib/sura-server-openblas/bin/sura-server | grep -E 'libopenblas\.so\.0 => /(usr/)?lib/'
+              LD_LIBRARY_PATH=/usr/lib/sura-server-openblas/lib ldd /usr/lib/sura-server-openblas/bin/sura-server | grep -E "libopenblas\\.so\\.0 => /(usr/)?lib/"
             '
           docker run --rm -e RELEASE_TAG="$GITHUB_REF_NAME" \
             --mount "type=bind,src=$PWD,dst=/release,readonly" ubuntu:24.04 bash -ec '
