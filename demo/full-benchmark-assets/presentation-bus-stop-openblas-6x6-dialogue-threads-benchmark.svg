@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="450" viewBox="0 0 900 450">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="68" y="30" font-size="18" font-family="sans-serif" font-weight="bold">OpenBLAS 6+6 overlap · bus-stop conversation · Streaming mode · qwen-tts process</text>
+<line x1="68" y1="402.0" x2="690" y2="402.0" stroke="#e5e7eb"/>
+<text x="58" y="406.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">0%</text>
+<line x1="68" y1="316.0" x2="690" y2="316.0" stroke="#e5e7eb"/>
+<text x="58" y="320.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">25%</text>
+<line x1="68" y1="230.0" x2="690" y2="230.0" stroke="#e5e7eb"/>
+<text x="58" y="234.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">50%</text>
+<line x1="68" y1="144.0" x2="690" y2="144.0" stroke="#e5e7eb"/>
+<text x="58" y="148.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">75%</text>
+<line x1="68" y1="58.0" x2="690" y2="58.0" stroke="#e5e7eb"/>
+<text x="58" y="62.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">100%</text>
+<line x1="68" y1="58" x2="68" y2="402" stroke="#333"/>
+<line x1="68" y1="402" x2="690" y2="402" stroke="#333"/>
+<text x="379.0" y="440" text-anchor="middle" font-size="12" font-family="sans-serif">Elapsed time (seconds)</text>
+<text x="18" y="230.0" transform="rotate(-90 18 230.0)" text-anchor="middle" font-size="12" font-family="sans-serif">Thread CPU use (100% = one logical CPU)</text>
+<polyline points="68.0,402.0 106.6,58.3 145.3,58.3 184.0,86.2 223.0,116.1 261.9,189.8 301.1,137.8 340.1,177.4 378.9,121.0 417.7,94.1 456.5,135.1 495.5,170.5 534.4,100.7 573.3,101.7 612.1,107.2 650.9,128.5 690.0,150.5" fill="none" stroke="#2563eb" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="70" x2="724" y2="70" stroke="#2563eb" stroke-width="3"/>
+<text x="731" y="74" font-size="11" font-family="sans-serif" fill="#222">TID 437066 · qwen-tts</text>
+<polyline points="145.3,402.0 184.0,168.4 223.0,68.7 261.9,59.7 301.1,63.5 340.1,109.3 378.9,59.4 417.7,87.2 456.5,100.7 495.5,116.1 534.4,134.7 573.3,115.4 612.1,155.0 650.9,108.2 690.0,232.1" fill="none" stroke="#dc2626" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="94" x2="724" y2="94" stroke="#dc2626" stroke-width="3"/>
+<text x="731" y="98" font-size="11" font-family="sans-serif" fill="#222">TID 437070 · qwen-tts</text>
+<polyline points="145.3,402.0 184.0,168.4 223.0,136.8 261.9,86.9 301.1,90.3 340.1,136.4 378.9,86.9 417.7,101.0 456.5,141.6 495.5,156.7 534.4,169.1 573.3,74.5 612.1,65.9 650.9,60.1 690.0,143.7" fill="none" stroke="#059669" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="118" x2="724" y2="118" stroke="#059669" stroke-width="3"/>
+<text x="731" y="122" font-size="11" font-family="sans-serif" fill="#222">TID 437072 · qwen-tts</text>
+<polyline points="145.3,402.0 184.0,161.5 223.0,129.9 261.9,73.1 301.1,97.2 340.1,123.0 378.9,93.8 417.7,60.1 456.5,86.9 495.5,102.4 534.4,127.8 573.3,115.4 612.1,107.2 650.9,121.6 690.0,177.7" fill="none" stroke="#9333ea" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="142" x2="724" y2="142" stroke="#9333ea" stroke-width="3"/>
+<text x="731" y="146" font-size="11" font-family="sans-serif" fill="#222">TID 437073 · qwen-tts</text>
+<polyline points="184.0,402.0 223.0,191.1 261.9,258.2 301.1,151.2 340.1,61.4 378.9,169.1 417.7,94.1 456.5,121.3 495.5,143.3 534.4,66.3 573.3,197.3 612.1,196.3 650.9,121.6 690.0,96.2" fill="none" stroke="#ea580c" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="166" x2="724" y2="166" stroke="#ea580c" stroke-width="3"/>
+<text x="731" y="170" font-size="11" font-family="sans-serif" fill="#222">TID 437082 · qwen-tts</text>
+<polyline points="184.0,402.0 223.0,170.5 261.9,182.9 301.1,104.1 340.1,89.0 378.9,182.9 417.7,155.7 456.5,182.9 495.5,143.3 534.4,134.7 573.3,231.4 612.1,141.6 650.9,87.6 690.0,75.9" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="190" x2="724" y2="190" stroke="#0891b2" stroke-width="3"/>
+<text x="731" y="194" font-size="11" font-family="sans-serif" fill="#222">TID 437181 · qwen-tts</text>
+<polyline points="145.3,402.0 184.0,148.1 223.0,82.1 261.9,100.7 301.1,76.9 340.1,82.1 378.9,107.2 417.7,94.1 456.5,135.1 495.5,190.8 534.4,182.9 573.3,129.2 612.1,79.7 650.9,80.7 690.0,225.2" fill="none" stroke="#4f46e5" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="214" x2="724" y2="214" stroke="#4f46e5" stroke-width="3"/>
+<text x="731" y="218" font-size="11" font-family="sans-serif" fill="#222">TID 437071 · qwen-tts</text>
+<polyline points="145.3,402.0 184.0,154.7 223.0,109.3 261.9,121.3 301.1,104.1 340.1,170.5 378.9,155.4 417.7,162.6 456.5,80.0 495.5,150.2 534.4,148.5 573.3,108.6 612.1,100.3 650.9,128.5 690.0,259.2" fill="none" stroke="#65a30d" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="238" x2="724" y2="238" stroke="#65a30d" stroke-width="3"/>
+<text x="731" y="242" font-size="11" font-family="sans-serif" fill="#222">TID 437074 · qwen-tts</text>
+<polyline points="184.0,402.0 223.0,204.5 261.9,189.8 301.1,130.9 340.1,82.1 378.9,121.0 417.7,196.6 456.5,176.0 495.5,136.4 534.4,155.4 573.3,204.2 612.1,127.8 650.9,169.5 690.0,116.5" fill="none" stroke="#db2777" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="262" x2="724" y2="262" stroke="#db2777" stroke-width="3"/>
+<text x="731" y="266" font-size="11" font-family="sans-serif" fill="#222">TID 437183 · qwen-tts</text>
+<polyline points="184.0,402.0 223.0,157.1 261.9,176.0 301.1,90.3 340.1,109.3 378.9,114.1 417.7,121.6 456.5,189.8 495.5,190.8 534.4,176.0 573.3,177.0 612.1,155.0 650.9,190.1 690.0,116.5" fill="none" stroke="#0f766e" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="286" x2="724" y2="286" stroke="#0f766e" stroke-width="3"/>
+<text x="731" y="290" font-size="11" font-family="sans-serif" fill="#222">TID 437184 · qwen-tts</text>
+<polyline points="184.0,402.0 223.0,184.2 261.9,176.0 301.1,185.3 340.1,170.5 378.9,216.9 417.7,155.7 456.5,148.5 495.5,123.0 534.4,162.2 573.3,197.3 612.1,175.6 650.9,128.5 690.0,157.4" fill="none" stroke="#7c3aed" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="310" x2="724" y2="310" stroke="#7c3aed" stroke-width="3"/>
+<text x="731" y="314" font-size="11" font-family="sans-serif" fill="#222">TID 437182 · qwen-tts</text>
+<polyline points="184.0,402.0 223.0,170.5 261.9,182.9 301.1,185.3 340.1,184.2 378.9,216.9 417.7,162.6 456.5,135.1 495.5,190.8 534.4,148.5 573.3,183.6 612.1,175.6 650.9,190.1 690.0,143.7" fill="none" stroke="#ca8a04" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="334" x2="724" y2="334" stroke="#ca8a04" stroke-width="3"/>
+<text x="731" y="338" font-size="11" font-family="sans-serif" fill="#222">TID 437180 · qwen-tts</text>
+</svg>

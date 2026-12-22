@@ -5,6 +5,26 @@ checks. These are user-reported unless a reproducible command and measurement
 are explicitly included. Product requirements and supported behavior remain
 authoritative in the [main README](../README.md).
 
+## Apparent inference threads per dialogue speaker
+
+### User-reported visual observation
+
+During dialogue-mode monitoring, the developer noticed what looked like one
+talker thread and one codec thread for a one-speaker turn, and two of each for
+a two-speaker dialogue. This is a useful lead, but it is an observation by eye
+and does not establish that the server guarantees one persistent talker and
+codec thread per speaker.
+
+The presentation runner records Linux thread IDs, names, and CPU use, but the
+current sampler does not map a thread to a persona or dialogue line. A
+controlled comparison of otherwise identical one-speaker and two-speaker
+turns, with the sampled TIDs aligned to each synthesis interval, is needed to
+confirm whether thread counts scale with speakers or whether the visual
+monitor showed another worker-pool effect.
+
+The generated bus-stop presentation report records the dialogue lines,
+sampled thread summary, and this caveat alongside its charts.
+
 ## CPU activity while listening to generated speech
 
 ### User-reported observation

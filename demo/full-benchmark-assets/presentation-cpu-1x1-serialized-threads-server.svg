@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="450" viewBox="0 0 900 450">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="68" y="30" font-size="18" font-family="sans-serif" font-weight="bold">CPU 1+1 serialized · one-speaker sample · Dialogue mode · server process</text>
+<line x1="68" y1="402.0" x2="690" y2="402.0" stroke="#e5e7eb"/>
+<text x="58" y="406.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">0%</text>
+<line x1="68" y1="316.0" x2="690" y2="316.0" stroke="#e5e7eb"/>
+<text x="58" y="320.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">31%</text>
+<line x1="68" y1="230.0" x2="690" y2="230.0" stroke="#e5e7eb"/>
+<text x="58" y="234.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">62%</text>
+<line x1="68" y1="144.0" x2="690" y2="144.0" stroke="#e5e7eb"/>
+<text x="58" y="148.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">94%</text>
+<line x1="68" y1="58.0" x2="690" y2="58.0" stroke="#e5e7eb"/>
+<text x="58" y="62.0" text-anchor="end" font-size="11" font-family="sans-serif" fill="#444">125%</text>
+<line x1="68" y1="58" x2="68" y2="402" stroke="#333"/>
+<line x1="68" y1="402" x2="690" y2="402" stroke="#333"/>
+<text x="379.0" y="440" text-anchor="middle" font-size="12" font-family="sans-serif">Elapsed time (seconds)</text>
+<text x="18" y="230.0" transform="rotate(-90 18 230.0)" text-anchor="middle" font-size="12" font-family="sans-serif">Thread CPU use (100% = one logical CPU)</text>
+<polyline points="150.9,402.0 171.7,275.7 192.4,138.1 213.1,182.1 233.9,127.1 254.6,127.1 275.3,127.1 296.1,127.4 316.8,127.1 337.5,127.1 358.3,127.1 379.0,127.1 399.7,127.1 420.5,127.1 441.2,127.1 461.9,127.1 482.7,121.6 503.4,127.1 524.1,127.1 544.9,127.1 565.6,127.1 586.3,127.1 607.1,127.4 627.8,127.1 648.5,127.1 669.3,127.1" fill="none" stroke="#2563eb" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="70" x2="724" y2="70" stroke="#2563eb" stroke-width="3"/>
+<text x="731" y="74" font-size="11" font-family="sans-serif" fill="#222">TID 448191 · sura-server</text>
+<polyline points="68.0,402.0 88.7,127.1 109.5,127.1 130.2,291.9 150.9,402.0 171.7,402.0 192.4,402.0 213.1,402.0 233.9,402.0 254.6,402.0 275.3,402.0 296.1,402.0 316.8,402.0 337.5,402.0 358.3,402.0 379.0,402.0 399.7,402.0 420.5,402.0 441.2,402.0 461.9,402.0 482.7,402.0 503.4,402.0 524.1,402.0 544.9,402.0 565.6,402.0 586.3,402.0 607.1,402.0 627.8,402.0 648.5,402.0 669.3,402.0 690.0,319.4" fill="none" stroke="#dc2626" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="94" x2="724" y2="94" stroke="#dc2626" stroke-width="3"/>
+<text x="731" y="98" font-size="11" font-family="sans-serif" fill="#222">TID 448172 · sura-server</text>
+<polyline points="150.9,402.0 171.7,127.1 192.4,127.1 213.1,127.1 233.9,127.1 254.6,127.1 275.3,127.1 296.1,220.6 316.8,193.1 337.5,275.7 358.3,187.6 379.0,281.2 399.7,176.6 420.5,281.2 441.2,182.1 461.9,275.7 482.7,171.1 503.4,291.9 524.1,176.6 544.9,281.2 565.6,182.1 586.3,286.7 607.1,314.2 627.8,402.0 648.5,402.0 669.3,402.0" fill="none" stroke="#059669" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="118" x2="724" y2="118" stroke="#059669" stroke-width="3"/>
+<text x="731" y="122" font-size="11" font-family="sans-serif" fill="#222">TID 448190 · sura-server</text>
+<polyline points="130.2,402.0 150.9,402.0 171.7,402.0 192.4,402.0 213.1,402.0 233.9,402.0 254.6,402.0 275.3,402.0 296.1,402.0 316.8,402.0 337.5,402.0 358.3,402.0 379.0,402.0 399.7,402.0 420.5,402.0 441.2,402.0 461.9,402.0 482.7,402.0 503.4,402.0 524.1,402.0 544.9,402.0 565.6,402.0 586.3,402.0 607.1,402.0 627.8,402.0 648.5,402.0 669.3,402.0" fill="none" stroke="#9333ea" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="142" x2="724" y2="142" stroke="#9333ea" stroke-width="3"/>
+<text x="731" y="146" font-size="11" font-family="sans-serif" fill="#222">TID 448181 · sura-server</text>
+<polyline points="130.2,402.0 150.9,402.0 171.7,402.0 192.4,402.0 213.1,402.0 233.9,402.0 254.6,402.0 275.3,402.0 296.1,402.0 316.8,402.0 337.5,402.0 358.3,402.0 379.0,402.0 399.7,402.0 420.5,402.0 441.2,402.0 461.9,402.0 482.7,402.0 503.4,402.0 524.1,402.0 544.9,402.0 565.6,402.0 586.3,402.0 607.1,402.0 627.8,402.0 648.5,402.0 669.3,402.0" fill="none" stroke="#ea580c" stroke-width="1.7" stroke-linejoin="round"/>
+<line x1="704" y1="166" x2="724" y2="166" stroke="#ea580c" stroke-width="3"/>
+<text x="731" y="170" font-size="11" font-family="sans-serif" fill="#222">TID 448182 · sura-server</text>
+</svg>

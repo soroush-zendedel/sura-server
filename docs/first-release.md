@@ -5,15 +5,16 @@ packages from a version tag on `main`, then publishes each package and its
 SHA-256 file as a GitHub release. The initial Yalda prerelease is [`yalda`
 (`v0.1.0-yalda.1`)](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.0-yalda.1).
 The current regular release is
-[`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2).
-It publishes the CPU tar.gz archive and amd64 Debian package, each with a
-SHA-256 sidecar. The planned `v0.2.0` release is titled `yalda-midnight` and
-adds separate CPU and OpenBLAS assets.
+[`v0.2.0`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.2.0),
+titled `yalda-midnight`. It publishes CPU and OpenBLAS tar.gz archives and
+amd64 Debian packages, each with a SHA-256 sidecar. The next release is
+`v0.2.1`, titled `yalda-then-morning`, and includes the tracked conversation
+demo and interactive benchmark report.
 The [README](../README.md) defines supported behavior.
 
 ## Included scope
 
-The planned `v0.2.0` backend variants contain the native server, license
+The `v0.2.0` backend variants contain the native server, license
 notices and licensed default persona. CPU assets use package name
 `sura-server`; OpenBLAS Debian
 assets use `sura-server-openblas` and declare `libopenblas0-pthread` as a
@@ -41,20 +42,20 @@ The project is connected to <https://github.com/soroush-zendedel/sura-server>.
 published for the README's Rust checkpoint link.
 
 The Yalda special release uses tag `v0.1.0-yalda.1`, GitHub title `yalda`, and
-prerelease status. The planned `v0.2.0` tag maps to the GitHub title
-`yalda-midnight`. Confirm all GitHub Actions checks pass
+prerelease status. The `v0.2.0` tag maps to the GitHub title `yalda-midnight`;
+`v0.2.1` maps to `yalda-then-morning`. Confirm all GitHub Actions checks pass
 on `main`, then push an annotated `v*` tag at a reviewed `main` commit. A
 `v1.0.0` tag creates a regular release. The workflow rejects tags outside
 `main` history and publishes only when the full checks, packaging and archive
 smoke tests pass.
 
-For the planned next release, tag the reviewed `main` commit with:
+For the next release, tag the reviewed `main` commit with:
 
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.2.0 -m "sura-server v0.2.0"
-git push origin v0.2.0
+git tag -a v0.2.1 -m "sura-server v0.2.1"
+git push origin v0.2.1
 ```
 
 Pushing a version tag starts public release publication after CI passes.

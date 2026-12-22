@@ -9,10 +9,11 @@ persona. The `.deb` uses apt for installation and removal. The operating
 system supplies glibc, the dynamic loader and standard C/C++ runtime
 libraries. The current release is
 [`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2)
-and contains the CPU tar archive and Debian package. The planned `v0.2.0`
-release adds a separate OpenBLAS archive (with its runtime bundled) and
+and contains the CPU tar archive and Debian package. The `v0.2.0` release adds
+a separate OpenBLAS archive (with its runtime bundled) and
 `sura-server-openblas` Debian package (with an APT dependency on
-`libopenblas0-pthread`). The OpenBLAS launcher defaults to BLAS and honors
+`libopenblas0-pthread`). Release `v0.2.1` adds demo and benchmark artifacts
+without changing the launcher. The OpenBLAS launcher defaults to BLAS and honors
 `SURA_BACKEND` or an explicit `--backend` override. Debian installs and
 removes through apt; tar archives support the per-user installer described
 here.

@@ -191,7 +191,9 @@ def start_server(args: argparse.Namespace, output_dir: Path):
     command = [
         str(binary), "--host", args.host, "--port", str(args.port),
         "--backend", args.backend, "--personas-dir", str(Path(args.personas_dir).resolve()),
+        "--execution-mode", args.execution_mode or "overlap",
         "--reference-conditioning", args.reference_conditioning,
+        "--max-audio-queue-bytes", str(args.max_audio_queue_bytes),
         "--cache-dir", str(Path(args.cache_dir).resolve()),
         "--persona-id", args.persona, "--threads", str(args.threads),
         "--codec-threads", str(args.codec_threads), "--stream-frames", str(args.stream_frames),
@@ -235,9 +237,15 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
     info = http_json(base + "/v1/info")
     catalog = http_json(base + "/v1/catalog")
     actual_backend = info.get("runtime", {}).get("backend")
+    actual_execution_mode = info.get("runtime", {}).get("execution_mode")
     actual_conditioning = info.get("runtime", {}).get("reference_conditioning")
     if args.backend and actual_backend != args.backend:
         raise RuntimeError(f"requested backend {args.backend!r}, server reports {actual_backend!r}")
+    if args.execution_mode and actual_execution_mode != args.execution_mode:
+        raise RuntimeError(
+            f"requested execution mode {args.execution_mode!r}, "
+            f"server reports {actual_execution_mode!r}"
+        )
     if actual_conditioning != args.reference_conditioning.replace("-", "_"):
         raise RuntimeError(
             f"requested reference conditioning {args.reference_conditioning!r}, "
@@ -292,9 +300,12 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
     try:
         client.receive_until(lambda event: event.get("type") == "ready")
         initial_persona, initial_emotion, _ = segments[0]
-        client.send_json({"type": "start", "turn_id": turn_id,
-                          "persona_id": initial_persona, "emotion_id": initial_emotion,
-                          "delivery_mode": args.delivery_mode})
+        start = {"type": "start", "turn_id": turn_id,
+                 "persona_id": initial_persona, "emotion_id": initial_emotion,
+                 "delivery_mode": args.delivery_mode}
+        if args.seed is not None:
+            start["seed"] = args.seed
+        client.send_json(start)
         accepted = client.receive_until(lambda event: event.get("type") == "turn_accepted")
         if accepted.get("delivery_mode") != args.delivery_mode:
             raise RuntimeError(f"server accepted delivery mode {accepted.get('delivery_mode')!r}, "
@@ -402,6 +413,8 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
         "delivery_mode": args.delivery_mode,
         "persona_ids": list(dict.fromkeys(persona for persona, _, _ in segments)),
         "backend": actual_backend,
+        "execution_mode": actual_execution_mode,
+        "seed": accepted.get("seed"),
         "reference_conditioning": actual_conditioning,
         "audio": info.get("audio"),
         "profile_changed_events": switch_events,
@@ -414,7 +427,7 @@ def run_client(args: argparse.Namespace, output_dir: Path, server_process=None) 
         "segments": segment_results,
         "silence_segments": silence_results,
         "local_reference_text_check": {
-            "manifests": {persona: str(path) if path.is_file() else None
+            "manifests": {persona: path.name if path.is_file() else None
                            for persona, path in manifest_paths.items()},
             "required": args.require_reference_texts,
             "profiles": transcript_availability,
@@ -443,11 +456,17 @@ def main() -> int:
                              "repeat once or once per segment")
     parser.add_argument("--backend", choices=("cpu", "blas"), default=None,
                         help="expected server backend; with --start-server, selects it")
+    parser.add_argument("--execution-mode", choices=("overlap", "serialized"), default=None,
+                        help="expected executor mode; with --start-server, selects it")
     parser.add_argument("--reference-conditioning", choices=("speaker-only", "icl"),
                         default="speaker-only",
                         help="required server conditioning mode; with --start-server, selects it")
     parser.add_argument("--delivery-mode", choices=("dialogue", "realtime"), default="dialogue",
                         help="dialogue waits for each flushed segment; realtime streams native chunks")
+    parser.add_argument("--max-audio-queue-bytes", type=int, default=1_048_576,
+                        help="per-connection audio queue bound used when --start-server")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="optional turn seed (-1 for random; otherwise 0..9223372036854775807)")
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--turn-id", default=None)
     parser.add_argument("--ready-timeout", type=float, default=300)
@@ -463,6 +482,10 @@ def main() -> int:
     parser.add_argument("--codec-threads", type=int, default=3)
     parser.add_argument("--stream-frames", type=int, choices=(1, 2, 4, 8), default=4)
     args = parser.parse_args()
+    if args.seed is not None and not (-1 <= args.seed <= 9_223_372_036_854_775_807):
+        parser.error("--seed must be -1 or between 0 and 9223372036854775807")
+    if not 65_536 <= args.max_audio_queue_bytes <= 67_108_864:
+        parser.error("--max-audio-queue-bytes must be between 65536 and 67108864")
     if args.backend is None:
         args.backend = "cpu"
     output_dir = args.output_dir or Path("outputs/profile-switching") / dt.datetime.now().strftime("%Y%m%d-%H%M%S")

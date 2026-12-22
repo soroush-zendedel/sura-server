@@ -1,5 +1,7 @@
 # Local benchmark results, generated audio, and reports
 /outputs/
+/demo/tmp/
+/demo/output/
 /benchmark-results/
 /benchmark-output/
 

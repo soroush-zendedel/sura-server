@@ -194,6 +194,9 @@ jobs:
           elif [[ "$tag" == "v0.2.0" ]]; then
             release_title="yalda-midnight"
             release_heading="Yalda Midnight Linux x86_64 binary release"
+          elif [[ "$tag" == "v0.2.1" ]]; then
+            release_title="yalda-then-morning"
+            release_heading="Yalda Then Morning Linux x86_64 binary release"
           elif [[ "$tag" =~ (alpha|beta|rc) ]]; then
             prerelease=true
           fi

@@ -121,10 +121,12 @@ The published `v0.1.2` server binary was built without BLAS and reports CPU as
 its only available backend. Both execution modes remain available. See the
 [release capability audit](release-backend-capabilities.md) for the exact
 package inspection and build settings.
-The next planned `v0.2.0` release prepares a separate OpenBLAS build. Its
-archive bundles OpenBLAS; its Debian package depends on Ubuntu's
+The published `v0.2.0` release provides a separate OpenBLAS build. Its archive
+bundles OpenBLAS; its Debian package depends on Ubuntu's
 `libopenblas0-pthread`. That launcher defaults to `blas`, and
-`SURA_BACKEND=cpu` or `--backend cpu` selects CPU kernels.
+`SURA_BACKEND=cpu` or `--backend cpu` selects CPU kernels. Release `v0.2.1`
+adds the repository demo and benchmark report without changing the server
+interface.
 
 ```sh
 curl -X POST http://127.0.0.1:1129/v1/cache/refresh \\

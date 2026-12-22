@@ -64,12 +64,11 @@ same applies to oneMKL and BLIS, with their own build environments and
 licensing/runtime checks. A regular developer build and model-free CI run are
 not enough to claim a distributable backend asset.
 
-## Prepared `v0.2.0` backend packages
+## Published `v0.2.0` backend packages
 
-The planned tag is `v0.2.0` and the requested GitHub release title is
-`yalda-midnight`. The workflow now maps exactly that tag to the requested title.
-No tag or release has been created; these changes remain subject to review and
-the user's commit.
+The published tag is `v0.2.0` and the GitHub release title is `yalda-midnight`.
+The next source and binary release is `v0.2.1`, titled
+`yalda-then-morning`; it adds the repository demo and benchmark artifacts.
 
 The release workflow prepares four backend assets plus a checksum for each:
 

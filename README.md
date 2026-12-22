@@ -12,25 +12,63 @@ See the [first-release guide](docs/first-release.md) for scope, source
 packaging and verification. This README is the architecture and product
 requirements source of truth.
 
+## Explore the demo
+
+Hear a generated conversation while following the CPU thread activity that
+produced it. The [interactive benchmark page](demo/full-benchmark.html) brings
+together conversation audio, speaker and silence timing, thread charts with
+full-screen controls, and per-line TTFA and synthesis measurements.
+Its chart cursor scales to the audio duration so the visual replay ends with
+the sound. Open the HTML from a local checkout, or serve it with GitHub Pages;
+GitHub's repository file view does not run the page's JavaScript. The
+[Markdown comparison report](demo/full-benchmark.md) and direct audio links
+are available below.
+
 The project publishes Ubuntu 24.04 x86_64 Linux binary packages. The tar
 archive bundles the executable, launcher, installer, runtime libraries,
 license notices and offline default persona. A Debian `.deb` is also
 available; install it with `sudo apt install ./sura-server_0.1.2_amd64.deb`
 and remove it with `sudo apt remove sura-server`. Model weights are not
 included. The current release is
-[`v0.1.2`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.1.2);
-its released server binary has the CPU backend only, with overlap and
-serialized execution modes. OpenBLAS, oneMKL, and BLIS require separate builds.
-The next planned release, tag `v0.2.0` with title `yalda-midnight`, prepares
-CPU and OpenBLAS Linux archives and Debian packages. The OpenBLAS archive
-bundles its runtime; its `.deb` asks APT for `libopenblas0-pthread`.
+[`v0.2.0`](https://github.com/soroush-zendedel/sura-server/releases/tag/v0.2.0),
+named `yalda-midnight`; it provides CPU and OpenBLAS Linux archives and Debian
+packages. The OpenBLAS archive bundles its runtime; its `.deb` asks APT for
+`libopenblas0-pthread`. The next release is tag `v0.2.1`, titled
+`yalda-then-morning`, and adds the tracked conversation demo and interactive
+benchmark report described below. oneMKL and BLIS remain separate builds.
 The initial Yalda prerelease is also available.
 See the [release guide](docs/first-release.md).
+
+## Listen to demo samples
+
+[▶ CPU 2+2 conversation (39.6 s)](https://raw.githubusercontent.com/soroush-zendedel/sura-server/main/demo/media/bus-stop-conversation.wav) · [▶ CPU 6+6 conversation (39.6 s)](https://raw.githubusercontent.com/soroush-zendedel/sura-server/main/demo/media/bus-stop-cpu-6x6.wav) · [▶ OpenBLAS 6+6 conversation (40.4 s)](https://raw.githubusercontent.com/soroush-zendedel/sura-server/main/demo/media/bus-stop-openblas-6x6.wav)
+
+[▶ One-speaker CPU 1+1 serialized sample (3.9 s)](https://raw.githubusercontent.com/soroush-zendedel/sura-server/main/demo/media/one-speaker-cpu-1x1-serialized.wav)
+ · [▶ One-speaker OpenBLAS 1+1 serialized sample (3.9 s)](https://raw.githubusercontent.com/soroush-zendedel/sura-server/main/demo/media/one-speaker-openblas-1x1-serialized.wav)
+
+The man is synthesized from one Persian-language reference recording of
+project author Soroush Zendedel; that original recording is not included here.
+The woman uses a reference voice from the upstream
+[`emotional_wavs` demo assets](https://github.com/KoljaB/RealtimeTTS/tree/master/tests/emotional_wavs);
+the source WAVs are also not redistributed. See the
+[voice and licensing note](demo/README.md#third-party-reference-voice).
+
+Find the [demo and run instructions](demo/README.md), with benchmark reports
+for [CPU 2+2](demo/benchmarks/bus-stop-cpu-2x2.md),
+[CPU 6+6](demo/benchmarks/bus-stop-cpu-6x6.md), and
+[OpenBLAS 6+6](demo/benchmarks/bus-stop-openblas-6x6.md), plus the
+[one-speaker CPU serialized run](demo/benchmarks/one-speaker-cpu-1x1-serialized.md) and
+[one-speaker OpenBLAS serialized run](demo/benchmarks/one-speaker-openblas-1x1-serialized.md).
+The [full comparison report](demo/full-benchmark.md) includes playback links,
+server and standalone benchmark results, and CPU thread charts for all five
+saved runs. See the interactive page described above for linked playback and
+full-screen chart controls.
 
 ## Start here
 
 - [Build and test without weights](CONTRIBUTING.md) or follow the [native setup](docs/build-and-packaging.md).
 - [Choose GCC or Clang for a native build](docs/build-and-packaging.md#choose-gcc-or-clang).
+- [Run the CPU overlap and OpenBLAS overlap conversation demos](demo/README.md).
 - [Configure the service](docs/interface-reference.md) and [send a turn](docs/websocket-protocol.md).
 - [Find a component](src/README.md), [trace a request](docs/architecture/overview.md) or [run quality checks](docs/development/quality.md).
 - [Review design decisions](docs/decisions/README.md) and [maintenance verification](docs/code-quality-and-maintainability-plan.md).
@@ -72,19 +110,21 @@ sura-server/
   benchmarks/          # Tracked summaries and local portable bundles
   tools/               # Benchmark, verification and source export tools
   third_party/
-    qwentts.cpp/        # Vendored upstream source snapshot
+    qwentts.cpp/        # Customized engine based on the pinned upstream snapshot
 ```
 
 Each project-owned source directory has a short README describing its role;
 the [documentation map](docs/README.md) organizes the detailed guides by task.
 
-The upstream engine source is vendored separately under `third_party/` at
-revision `b91bca43f9adc5df839161ce4c88b0f6743b27ff`. Its Git metadata is
-removed to keep the project checkout small; preserve the revision and license
-when updating this snapshot. Only the CPU inference core and its directly
-needed source are retained. CUDA, Vulkan, SYCL, Metal, GPU build scripts,
-upstream demo server, model conversion/download utilities, sample voice assets,
-and GPU-specific test logs are excluded. The matching `ggml` CPU source is
+The `qwentts.cpp` tree under `third_party/` is based on upstream revision
+`b91bca43f9adc5df839161ce4c88b0f6743b27ff`, with project-owned engine changes
+tracked in this repository. It is a customized engine baseline, not a pristine
+copy of upstream. Its Git metadata is removed to keep the project checkout
+small; preserve the upstream base revision, license, and local engine changes
+when updating it. Only the CPU inference core and its directly needed source
+are retained. CUDA, Vulkan, SYCL, Metal, GPU build scripts, upstream demo
+server, model conversion/download utilities, sample voice assets, and
+GPU-specific test logs are excluded. The matching `ggml` CPU source is
 vendored under `third_party/qwentts.cpp/ggml` at revision
 `c044c6f03892f9d5e98213b05f8afea1f8b0d3c9`. The native runtime core and local
 WebSocket process are implemented; deployment files are still placeholders.
@@ -107,11 +147,15 @@ existing `qwentts.cpp` Qwen3-TTS inference engine. The client application is
 named `sura`. It connects to `sura-server`, sends text and turn controls, and
 receives audio to play, save, or forward using host capabilities.
 
-The initial implementation should keep `qwentts.cpp` unchanged. The new C++
-service supplies model/persona configuration, WebSocket transport, turn
-management, Docker packaging, and health/readiness behavior around the
-engine's public API. Change the engine only if API inspection proves a required
-feature cannot be implemented around it; document and review that change first.
+The current customized `qwentts.cpp` tree is the engine baseline for this
+service, including its existing CPU execution overlap and other local
+optimizations. Preserve those changes. The C++ service should use the engine's
+public API wherever practical, but engine changes are allowed when needed for
+functionality, performance, concurrency, or architectural improvements. The
+service migration must not revert to the serialized upstream behavior, replace
+the customized engine with an unmodified upstream copy, or disable or weaken
+its CPU overlap mechanisms. Justify and document each future engine change,
+then validate it with relevant regression tests and performance benchmarks.
 
 This document combines the architecture, current Sura behavior, feature parity
 goals, protocol direction, Docker design, implementation phases, and acceptance
@@ -545,20 +589,34 @@ and transport security.
 
 ## Native engine and build requirements
 
-Pin a `qwentts.cpp` revision and C ABI version. Build its CPU backend in a
-reproducible multi-stage Docker build or consume a verified native artifact.
-Record compiler/build options, runtime libraries, supported CPU baseline,
-architectures, model compatibility, and licenses. Do not change the engine in
-the initial delivery unless the API gap is demonstrated and reviewed. An
-engine API extension is required for the server to choose CPU worker count;
-the vendored ABI v6 adds `qt_init_params.cpu_threads`, ABI v7 adds the
-streaming codec frame cap `qt_init_params.cpu_stream_frames`, and ABI v8 adds
-an independent codec backend thread count. Zero thread settings automatically
-split the process-visible physical CPU budget across talker and codec workers;
-positive values explicitly override the split. Older callers retain automatic
-thread selection and the legacy eight-frame streaming cap. Keep these engine
-integration changes narrowly scoped and document them against the pinned
-revision.
+Pin the upstream `qwentts.cpp` base revision and the C ABI version implemented
+by this repository's customized engine. Build its CPU backend in a reproducible
+multi-stage Docker build or consume a verified native artifact. Record
+compiler/build options, runtime libraries, supported CPU baseline,
+architectures, model compatibility, and licenses.
+
+The customized engine is the baseline, not the original serialized upstream
+implementation. In the repository history, commit `094921c` replaced the
+streaming codec's inline decode path with a bounded `CodecExecutor`: it owns
+queued codec work, can decode on a worker while talker generation advances,
+and applies backpressure when queued codec frames reach capacity. Setting
+`QWEN_CODEC_SYNC=1` makes posted codec work wait at a barrier for the
+synchronous comparison path. The overlap is used for callback streaming; the
+buffered batch-output path decodes after generation. Preserve this behavior and
+all other existing local engine changes during service integration.
+
+The current ABI already exposes talker worker count through
+`qt_init_params.cpu_threads` (ABI v6), streaming codec frame cap through
+`qt_init_params.cpu_stream_frames` (ABI v7), and the independent codec backend
+worker count through `qt_init_params.cpu_codec_threads` (ABI v8). Zero thread
+settings automatically split the process-visible physical CPU budget across
+talker and codec workers; positive values explicitly override the split. Older
+callers retain automatic thread selection and the legacy eight-frame streaming
+cap. The service should use this public API wherever practical. Further engine
+changes are permitted when they address a demonstrated functionality,
+performance, concurrency, or architectural need; record the reason and
+behavioral impact, then run relevant regression tests and compare performance
+benchmarks against the customized baseline.
 
 The public API must be inspected for model initialization/teardown, reference
 conditioning, frame callback lifetimes, thread safety, error recovery, and
@@ -768,8 +826,11 @@ runtime dependency of this project.
 
 ## Acceptance criteria
 
-- `sura-server` links to the pinned `qwentts.cpp` engine and leaves its
-  inference implementation unchanged in the initial delivery.
+- `sura-server` links to this repository's pinned, customized `qwentts.cpp`
+  baseline and preserves its existing CPU overlap mechanisms and other engine
+  optimizations.
+- Future engine changes have a documented justification and pass relevant
+  regression tests and performance benchmarks against the customized baseline.
 - The supported CPU talker/codec GGUF pair and configured personas load and
   produce valid audio with documented fallback behavior.
 - Model loading happens once, readiness reflects usable inference, and

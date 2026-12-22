@@ -158,7 +158,17 @@ python3 tools/websocket-profile-switch-test.py \
 The first segment selects the initial emotion. Before each later segment, the
 client sends a `profile` control and waits for its sequence boundary event.
 `--backend` checks the backend reported by `/v1/info`; it is not a request
-field in the WebSocket protocol.
+field in the WebSocket protocol. If supplied, `--execution-mode` checks the
+active executor mode; its values are `overlap` and `serialized`. With
+`--start-server`, it passes that mode to the executable and defaults to
+`overlap`; otherwise it verifies the already-running server when the option is
+supplied. Both settings are kept independent.
+
+Pass `--seed N` to set the WebSocket turn seed (valid values are `-1` or
+`0..9223372036854775807`). If omitted, the server's configured default seed is
+used and the accepted seed is recorded in the result metadata.
+When launching a server, `--max-audio-queue-bytes` sets its per-connection
+audio queue bound (allowed range `65536..67108864`, default `1048576`).
 
 Select delivery behavior on the turn with `--delivery-mode dialogue` (the
 default) or `--delivery-mode realtime`. The test client checks the accepted
@@ -185,7 +195,8 @@ backend and thread settings:
 
 ```sh
 python3 tools/websocket-profile-switch-test.py \
-  --start-server --server-binary build/sura-server --backend cpu \
+  --start-server --server-binary build/sura-server \
+  --backend cpu --execution-mode overlap \
   --threads 3 --codec-threads 3 --stream-frames 4 \
   --persona sura --require-reference-texts \
   --segment 'cheerful=This text will use the cheerful reference voice.' \
@@ -426,6 +437,9 @@ Choose a new output directory for each independent experiment. The individual
 driver names WAVs `stream-<width>-run-<number>.wav` and writes the matching
 `.log` beside each WAV. It does not overwrite existing WAV paths safely; use a
 fresh directory or review and move old results yourself.
+After each streamed run, the driver replaces the open-ended RIFF/data length
+markers with the completed file sizes so media players can seek and report the
+actual duration correctly.
 
 ## Run the C++ backend matrix
 

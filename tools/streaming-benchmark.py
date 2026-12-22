@@ -12,6 +12,7 @@ import pathlib
 import re
 import resource
 import select
+import struct
 import subprocess
 import tempfile
 import time
@@ -74,9 +75,20 @@ def main():
             diagnostic = errors.read().decode("utf-8", errors="replace")
         usage_after = resource.getrusage(resource.RUSAGE_CHILDREN)
         data = wav_path.read_bytes()
-        if rc or len(data) < 46 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        if (rc or len(data) < 46 or data[:4] != b"RIFF" or
+                data[8:12] != b"WAVE" or data[36:40] != b"data"):
             raise SystemExit(f"run {run} failed (exit={rc}); see {wav_path}\n{diagnostic}")
-        audio_seconds = (len(data) - 44) / (2 * 24000)
+        # qwen-tts writes to stdout and uses 0x7fffffff as the streaming RIFF
+        # and data lengths. Finalize both fields once the output file is complete.
+        audio_bytes = len(data) - 44
+        if audio_bytes % 2 or len(data) - 8 > 0xFFFFFFFF:
+            raise SystemExit(f"run {run} produced an invalid PCM WAV size: {wav_path}")
+        with wav_path.open("r+b") as wav:
+            wav.seek(4)
+            wav.write(struct.pack("<I", len(data) - 8))
+            wav.seek(40)
+            wav.write(struct.pack("<I", audio_bytes))
+        audio_seconds = audio_bytes / (2 * 24000)
         rtf_match = re.search(r"RTF ([0-9.]+)", diagnostic)
         log_path = wav_path.with_suffix(".log")
         log_path.write_text(diagnostic, encoding="utf-8")

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="242" viewBox="0 0 900 242">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="24" y="30" font-size="18" font-family="sans-serif" font-weight="bold">Bus-stop dialogue · mean server TTFA to first codes</text>
+<text x="238" y="78" text-anchor="end" font-size="12" font-family="sans-serif">CPU 2+2 overlap</text>
+<rect x="250" y="62" width="570.0" height="24" rx="3" fill="#2563eb"/>
+<text x="828.0" y="79" font-size="12" font-family="sans-serif">293.080 ms</text>
+<text x="238" y="128" text-anchor="end" font-size="12" font-family="sans-serif">CPU 6+6 overlap</text>
+<rect x="250" y="112" width="405.7" height="24" rx="3" fill="#2563eb"/>
+<text x="663.7" y="129" font-size="12" font-family="sans-serif">208.620 ms</text>
+<text x="238" y="178" text-anchor="end" font-size="12" font-family="sans-serif">OpenBLAS 6+6 overlap</text>
+<rect x="250" y="162" width="463.0" height="24" rx="3" fill="#dc2626"/>
+<text x="721.0" y="179" font-size="12" font-family="sans-serif">238.040 ms</text>
+</svg>
