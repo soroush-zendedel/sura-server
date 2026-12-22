@@ -48,9 +48,16 @@ class ArchiveTests(unittest.TestCase):
     def test_local_and_generated_assets_are_rejected(self):
         for name in [".env", ".aws/credentials", "models/model.gguf",
                      "personas/private/voice.wav", "outputs/audio.wav",
+                     "demo/output/audio.wav", "demo/media/unreviewed.wav",
                      "sura-server-rust/Cargo.toml", "../outside", "build/server.o"]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 tool.verify(self.make_archive(REQUIRED + [name]))
+
+    def test_reviewed_generated_demo_audio_is_allowed(self):
+        demo_audio = "demo/media/bus-stop-conversation.wav"
+        self.assertEqual(
+            tool.verify(self.make_archive(REQUIRED + [demo_audio])), len(REQUIRED) + 1
+        )
 
 
 if __name__ == "__main__":

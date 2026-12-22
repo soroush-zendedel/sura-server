@@ -8,6 +8,25 @@ import tarfile
 import tempfile
 
 
+DEMO_AUDIO = {
+    "demo/full-benchmark-assets/presentation-bus-stop-cpu-2x2-dialogue-conversation.wav",
+    "demo/full-benchmark-assets/presentation-bus-stop-cpu-2x2-dialogue-streaming-benchmark.wav",
+    "demo/full-benchmark-assets/presentation-bus-stop-cpu-6x6-dialogue-conversation.wav",
+    "demo/full-benchmark-assets/presentation-bus-stop-cpu-6x6-dialogue-streaming-benchmark.wav",
+    "demo/full-benchmark-assets/presentation-bus-stop-openblas-6x6-dialogue-conversation.wav",
+    "demo/full-benchmark-assets/presentation-bus-stop-openblas-6x6-dialogue-streaming-benchmark.wav",
+    "demo/full-benchmark-assets/presentation-cpu-1x1-serialized-conversation.wav",
+    "demo/full-benchmark-assets/presentation-cpu-1x1-serialized-streaming-benchmark.wav",
+    "demo/full-benchmark-assets/presentation-openblas-1x1-serialized-conversation.wav",
+    "demo/full-benchmark-assets/presentation-openblas-1x1-serialized-streaming-benchmark.wav",
+    "demo/media/bus-stop-conversation.wav",
+    "demo/media/bus-stop-cpu-6x6.wav",
+    "demo/media/bus-stop-openblas-6x6.wav",
+    "demo/media/one-speaker-cpu-1x1-serialized.wav",
+    "demo/media/one-speaker-openblas-1x1-serialized.wav",
+}
+
+
 def verify(archive):
     required = {"README.md", "LICENSE", "NOTICE", "CMakeLists.txt",
                 "personas/default/neutral.wav", "personas/default/LICENSE.md",
@@ -32,7 +51,11 @@ def verify(archive):
                 raise ValueError(f"generated artifact {relative}")
             if path.name == ".env" or path.name.startswith(".env.") and path.name != ".env.example":
                 raise ValueError(f"private configuration {relative}")
-            if path.suffix == ".wav" and relative != "personas/default/neutral.wav":
+            if (
+                path.suffix == ".wav"
+                and relative != "personas/default/neutral.wav"
+                and relative not in DEMO_AUDIO
+            ):
                 raise ValueError(f"unselected recording {relative}")
             files.add(relative)
     if required - files:
